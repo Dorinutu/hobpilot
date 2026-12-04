@@ -79,13 +79,22 @@ temperature_entity: ""
 ```
 
 ## 7. Using HobPilot
+
+![Program editor](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/editor.png)
+
 - **Program**: build the steps, name the program and choose a position (2–8). Then press **Write to hob**.
   - The hob **inserts** the program at that position, and the programs below move down one place.
   - When the memory is full, the program in position 8 drops out. HobPilot asks before doing this.
   - The hob shows up to 10 characters of the name. Letters it cannot display are simplified (for example `ș` becomes `s`) or left out.
 - **Start**: turn the hob's knob to the program and press the hob's button. The hob does not accept a remote start.
 - **Library**: programs saved for later.
+
+  ![Library](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/library.png)
+
 - **Hob now**: live temperature, the hob's memory, pause/resume/next step/stop, and how often the hob is read (1–30 s).
+
+  ![Hob now, while cooking](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/hob-now.png)
+
 - **Language**: by default the interface follows your Home Assistant profile language.
   Pick another language in the top-right menu; **Automatic** goes back to the Home Assistant language.
 
@@ -93,6 +102,7 @@ temperature_entity: ""
 - HobPilot talks **only to Home Assistant** (through the Supervisor API). Home Assistant and the
   Xiaomi Miot integration talk to the hob.
 - The interface loads nothing from the internet. The font is bundled with the app.
+  (Only this documentation page loads its screenshots from GitHub.)
 - No telemetry and no accounts. Your programs and settings are stored in the app's own `/data` folder
   and included in Home Assistant backups.
 - Inside the app container: the official Home Assistant base image, plus `python3` and `py3-aiohttp`
