@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1
+- "Support HobPilot" button in the top bar (opens revolut.me/dimitrie_h), translated into all 44 languages.
+- Screenshots and a donation button on the app page and in the documentation.
+
 ## 1.0.0
 - First public release.
 - Program editor (heat to temperature, fixed power, hold temperature; up to 12 steps), library,

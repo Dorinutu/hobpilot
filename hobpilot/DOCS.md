@@ -3,6 +3,8 @@
 Multi-step cooking programs for the Xiaomi Mijia Induction Cooker 2 (`chunmi.ihcooker.v2`), written
 directly into the hob's menu memory. Unofficial project, not affiliated with Xiaomi.
 
+[![Support HobPilot: donate by card, Apple Pay or Revolut](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/donate.png)](https://revolut.me/dimitrie_h)
+
 ## Contents
 1. What you need
 2. Step 1 – Add the hob to the Mi Home app
@@ -138,5 +140,7 @@ HobPilot is licensed under the PolyForm Noncommercial License 1.0.0: free for an
 For commercial use, contact dimitrie.handragel@gmail.com. The bundled Archivo font keeps its own license (SIL OFL 1.1).
 Use at your own risk; never leave a running hob unattended.
 
-If you want to support development, the donation details are in the repository README
-(<https://github.com/Dorinutu/hobpilot#support-hobpilot>).
+If you want to support development, you can donate by card, Apple Pay or Revolut:
+**[revolut.me/dimitrie_h](https://revolut.me/dimitrie_h)**.
+
+[![Support HobPilot](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/donate.png)](https://revolut.me/dimitrie_h)

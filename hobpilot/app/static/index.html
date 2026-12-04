@@ -66,6 +66,12 @@ button,input,select{font:inherit;color:inherit}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--line)}
 .dot.cooking{background:var(--hot);box-shadow:0 0 0 4px color-mix(in srgb,var(--hot) 25%,transparent)}
 .dot.idle{background:var(--ok)}
+.donate{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:var(--ink);font-weight:700;font-size:14px;
+  border:1px solid color-mix(in srgb,var(--accent) 55%,var(--line));background:color-mix(in srgb,var(--accent) 10%,var(--surface));
+  border-radius:999px;padding:6px 13px;white-space:nowrap}
+.donate:hover{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.donate svg{width:15px;height:15px;fill:var(--accent);flex:none}
+.donate:hover svg{fill:var(--accent-ink)}
 .lang{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 10px;font-size:14px;font-weight:600;cursor:pointer;max-width:190px;text-overflow:ellipsis}
 
 main{max-width:1280px;margin:0 auto;padding:28px 24px 80px}
@@ -207,7 +213,7 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
 @media (max-width:560px){
   .top{flex-wrap:wrap;padding:12px 16px;gap:10px}
   .tabs{order:3;width:100%;margin:0}
-  .live{margin-left:0}.lang{margin-left:auto}
+  .live{margin-left:0}.donate{margin-left:auto;padding:6px 9px}.donate span{display:none}
   main{padding:20px 14px 60px}
   .name-in{font-size:30px}
   .add{margin-left:0}
@@ -230,6 +236,7 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
     <button class="tab" role="tab" data-view="device" aria-selected="false">Plita acum</button>
   </nav>
   <div class="live" aria-live="polite"><span class="dot" id="liveDot"></span><span id="liveState">Se conectează</span><span class="t num" id="liveTemp">–</span></div>
+  <a class="donate" href="https://revolut.me/dimitrie_h" target="_blank" rel="noopener" title="Susține HobPilot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg><span>Susține HobPilot</span></a>
   <select class="lang" id="langSel" aria-label="Limbă"></select>
 </header>
 

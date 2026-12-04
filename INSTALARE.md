@@ -4,6 +4,8 @@ HobPilot este o aplicație pentru Home Assistant (numită „add-on” înainte 
 programe de gătit cu mai mulți pași pentru plita **Xiaomi Mijia Induction Cooker 2** (`chunmi.ihcooker.v2`)
 și le scrii direct în memoria plitei. Proiect neoficial, fără legătură cu Xiaomi.
 
+<a href="https://revolut.me/dimitrie_h"><img src="images/donate.png" alt="Susține HobPilot: donează cu cardul, Apple Pay sau Revolut" width="239"></a>
+
 ## De ce ai nevoie
 
 | Cerință | De ce |
@@ -105,4 +107,4 @@ HobPilot este sub licența PolyForm Noncommercial 1.0.0: gratuit pentru orice uz
 Pentru uz comercial (vânzare, includere într-un produs sau într-un serviciu plătit) scrie la dimitrie.handragel@gmail.com.
 Fontul Archivo își păstrează licența proprie (SIL OFL 1.1).
 
-Dacă vrei să susții dezvoltarea, datele pentru donație sunt în README, la secțiunea „Support HobPilot”.
+Dacă vrei să susții dezvoltarea, poți dona cu cardul, Apple Pay sau Revolut: **[revolut.me/dimitrie_h](https://revolut.me/dimitrie_h)**.

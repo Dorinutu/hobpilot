@@ -8,6 +8,10 @@
 </p>
 
 <p align="center">
+  <a href="https://revolut.me/dimitrie_h"><img src="images/donate.png" alt="Support HobPilot: donate by card, Apple Pay or Revolut" width="239"></a>
+</p>
+
+<p align="center">
   <img src="images/editor.png" alt="Program editor: heat to 100 °C, then level 40 for 9 minutes, written to hob position 5" width="900">
 </p>
 
@@ -62,7 +66,9 @@ You use this software at your own risk.
 HobPilot is free for personal, non-commercial use. If it makes your cooking easier, you can support its development
 with a donation.
 
-**[revolut.me/dimitrie_h](https://revolut.me/dimitrie_h)**: pay by card, Apple Pay or Revolut,
+<a href="https://revolut.me/dimitrie_h"><img src="images/donate.png" alt="Support HobPilot: donate by card, Apple Pay or Revolut" width="239"></a>
+
+Or open **[revolut.me/dimitrie_h](https://revolut.me/dimitrie_h)**: pay by card, Apple Pay or Revolut,
 in any amount and currency, with no account needed.
 
 Thank you!

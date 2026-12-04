@@ -5,6 +5,8 @@
 Multi-step cooking programs for the **Xiaomi Mijia Induction Cooker 2** (`chunmi.ihcooker.v2`),
 written straight into the hob's own menu memory. Unofficial, not affiliated with Xiaomi.
 
+[![Support HobPilot: donate by card, Apple Pay or Revolut](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/donate.png)](https://revolut.me/dimitrie_h)
+
 - Build programs with up to 12 steps: heat to a temperature, fixed power, hold temperature.
 - Write them into the hob's menu (positions 2–8) and start them from the hob's button.
 - Live temperature, chart, hob memory, pause/resume/next step/stop, safety stop.
@@ -16,3 +18,5 @@ written straight into the hob's own menu memory. Unofficial, not affiliated with
 ![Hob now, while cooking](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/hob-now.png)
 
 Requires the **Xiaomi Miot** integration with the hob added. See the **Documentation** tab for the full setup guide.
+
+HobPilot is free for non-commercial use. If it helps you, you can support it: **[revolut.me/dimitrie_h](https://revolut.me/dimitrie_h)**.
