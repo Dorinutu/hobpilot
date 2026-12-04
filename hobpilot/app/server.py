@@ -1,0 +1,520 @@
+"""HobPilot – server web (ingress) care vorbește cu Home Assistant prin API-ul Supervisor."""
+import asyncio
+import contextvars
+import json
+import os
+import time
+import uuid
+from pathlib import Path
+
+from aiohttp import ClientSession, ClientTimeout, web
+
+import plita_format as prof
+
+DATA = Path(os.environ.get("PLITA_DATA", "/data"))
+STATIC = Path(__file__).parent / "static"
+HA_URL = os.environ.get("HA_URL", "http://supervisor/core/api")
+def _token():
+    t = os.environ.get("SUPERVISOR_TOKEN") or os.environ.get("HASSIO_TOKEN")
+    if t:
+        return t
+    for f in ("/run/s6/container_environment/SUPERVISOR_TOKEN",   # s6-overlay v3
+              "/var/run/s6/container_environment/SUPERVISOR_TOKEN",
+              "/run/s6/container_environment/HASSIO_TOKEN"):
+        try:
+            v = Path(f).read_text().strip()
+            if v:
+                return v
+        except OSError:
+            pass
+    return ""
+
+
+TOKEN = _token()
+INFORMATION = "info_030801"
+
+# Doar etichete de afișare pentru programele din fabrică (după id); nu conțin date ale producătorului.
+OFFICIAL = {0: "Manual", 1: "Hot pot", 2: "Steam/Boil", 3: "Soup", 4: "Stir-fry", 5: "Pan-fry"}
+
+# ---- limbă: textele stau în static/i18n/<cod>.json (cheia = textul în română) ----
+# Interfața trimite limba aleasă în antetul X-Lang; mesajele serverului se traduc după el.
+def _load_langs():
+    tables, names = {}, {}
+    for f in sorted((STATIC / "i18n").glob("*.json")):
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            tables[f.stem], names[f.stem] = d.get("t", {}), d.get("name", f.stem)
+        except Exception as e:   # un fișier stricat nu trebuie să oprească add-on-ul
+            print("language file skipped:", f.name, e, flush=True)
+    return tables, names
+
+
+TABLES, LANG_NAMES = _load_langs()
+LANGS = tuple(LANG_NAMES)
+_lang = contextvars.ContextVar("lang", default="en")
+
+
+def tr(text, **kw):
+    t = TABLES.get(_lang.get(), {}).get(text) or text
+    return t.format(**kw) if kw else t
+
+
+def tr_err(e):
+    """Traduce o ProgramError (șablon + câmpuri)."""
+    return tr(e.template, **e.kw) if isinstance(e, prof.ProgramError) else str(e)
+
+
+_detected = {}
+
+
+def load_options():
+    try:
+        o = json.loads((DATA / "options.json").read_text())
+    except Exception:
+        o = {}
+    o.setdefault("xiaomi_user_id", "")
+    if not o.get("device_entity"):
+        o["device_entity"] = _detected.get("device_entity", "")
+    if not o.get("temperature_entity"):
+        o["temperature_entity"] = _detected.get("temperature_entity", "")
+    return o
+
+
+async def detect_entities():
+    """Caută plita printre entitățile integrării Xiaomi Miot (model chunmi.ihcooker.*)."""
+    try:
+        async with ha.session.get(f"{HA_URL}/states") as r:
+            states = await r.json() if r.status < 400 else []
+    except Exception as e:
+        log(f"detection: cannot read entities ({e})")
+        return
+    sw = [s["entity_id"] for s in states if s["entity_id"].startswith("switch.")
+          and ("ihcooker" in s["entity_id"] or "ihcooker" in str(s.get("attributes", {}).get("miot_type", ""))
+               or (s["entity_id"].startswith("switch.chunmi_") and s["entity_id"].endswith("_switch_status")))]
+    if sw:
+        dev = sw[0]
+        prefix = dev[len("switch."):].rsplit("_switch_status", 1)[0]
+        temp = f"sensor.{prefix}_temperature"
+        if any(s["entity_id"] == temp for s in states):
+            _detected["temperature_entity"] = temp
+        _detected["device_entity"] = dev
+        log(f"auto-detected: {dev}, {_detected.get('temperature_entity', 'no temperature sensor')}")
+    else:
+        log("detection: hob not found. Set device_entity in the configuration.")
+
+
+def jload(name, default):
+    try:
+        return json.loads((DATA / name).read_text())
+    except Exception:
+        return default
+
+
+def jsave(name, obj):
+    DATA.mkdir(parents=True, exist_ok=True)
+    tmp = DATA / (name + ".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1))
+    tmp.replace(DATA / name)
+
+
+class HAError(Exception):
+    pass
+
+
+def log(msg):
+    print(time.strftime("%H:%M:%S"), msg, flush=True)
+
+
+class HA:
+    def __init__(self):
+        self.session = None
+
+    async def start(self):
+        self.session = ClientSession(timeout=ClientTimeout(total=20),
+                                     headers={"Authorization": f"Bearer {TOKEN}"})
+
+    async def service(self, domain, svc, data):
+        for suffix in ("?return_response", ""):
+            url = f"{HA_URL}/services/{domain}/{svc}{suffix}"
+            async with self.session.post(url, json=data) as r:
+                txt = await r.text()
+                if r.status < 400:
+                    j = json.loads(txt) if txt else {}
+                    return j.get("service_response", j) if isinstance(j, dict) else {}
+                log(f"{domain}.{svc}{suffix} -> HTTP {r.status}: {txt[:500]}")
+                if r.status == 400 and "response" in txt.lower() and suffix:
+                    continue   # serviciul nu întoarce răspuns: reîncearcă fără return_response
+                raise HAError(tr("Home Assistant a răspuns {status} la {svc}: {txt}", status=r.status,
+                                 svc=f"{domain}.{svc}", txt=txt[:300] or tr("fără detalii")))
+        return {}
+
+    async def state(self, entity):
+        async with self.session.get(f"{HA_URL}/states/{entity}") as r:
+            if r.status >= 400:
+                log(f"states/{entity} -> HTTP {r.status}: {(await r.text())[:300]}")
+                return None
+            return await r.json()
+
+
+ha = HA()
+_cache = {"t": 0, "data": None}
+_history = []   # (timestamp, temperatură)
+
+
+async def read_device():
+    opt = load_options()
+    dev = opt["device_entity"]
+    if not dev:
+        return {}, None, tr("Nu am găsit plita. Completează device_entity în configurația aplicației HobPilot.")
+    mapping = {
+        "status": {"siid": 2, "piid": 1}, "fault": {"siid": 2, "piid": 2}, "on": {"siid": 2, "piid": 3},
+        "left": {"siid": 2, "piid": 5}, "working": {"siid": 2, "piid": 6}, "heat": {"siid": 2, "piid": 7},
+        "menu": {"siid": 3, "piid": 1}, "phase": {"siid": 3, "piid": 2},
+        "fire_gears": {"siid": 3, "piid": 9}, "custom_details": {"siid": 3, "piid": 12},
+        "recipe_type": {"siid": 3, "piid": 14},
+        "temp": {"siid": 3, "piid": 7}, "target_temp": {"siid": 3, "piid": 8},
+    }
+    props, temp, err = {}, None, None
+    try:
+        props = await ha.service("xiaomi_miot", "get_properties",
+                                 {"entity_id": dev, "mapping": mapping, "throw": False}) or {}
+    except Exception as e:
+        err = str(e) or repr(e)
+    if isinstance(props.get("temp"), (int, float)):   # citit direct de la plită, fără întârziere
+        return props, float(props["temp"]), err
+    if not opt.get("temperature_entity"):
+        return props, None, err
+    try:
+        st = await ha.state(opt["temperature_entity"])
+    except Exception as e:
+        st = None
+        err = err or tr("Nu pot contacta Home Assistant: {e}", e=e)
+    if st:
+        try:
+            temp = float(st["state"])
+        except Exception:
+            temp = None
+    return props, temp, err
+
+
+def next_menu_id():
+    c = jload("counter.json", {"n": int(time.time()) & 0xFFFF})
+    c["n"] = (c["n"] + 1) & 0xFFFFF
+    jsave("counter.json", c)
+    return 0x00E00000 + c["n"]
+
+
+def shift_learned(slot, delta):
+    """Plita inserează/șterge și mută celelalte programe; mutăm și numele învățate."""
+    learned = jload("learned.json", {})
+    out = {}
+    for k, v in learned.items():
+        i = int(k)
+        if delta > 0 and i >= slot:
+            i += 1
+        elif delta < 0 and i == slot:
+            continue
+        elif delta < 0 and i > slot:
+            i -= 1
+        if 1 <= i <= 8:
+            out[str(i)] = v
+    jsave("learned.json", out)
+
+
+def slot_names(ids):
+    known = jload("slots.json", {})
+    learned = jload("learned.json", {})
+    lib = {p.get("menu_id"): p["name"] for p in jload("programs.json", []) if p.get("menu_id")}
+    out = []
+    for i, mid in enumerate(ids, start=1):
+        seen = learned.get(str(i))
+        if seen and seen.get("menu_id") == mid and seen.get("name") and not (mid == 0 and i > 1):
+            kind = "ha" if str(mid) in known else ("xiaomi" if mid < 100 else "app")
+            out.append({"slot": i, "menu_id": mid, "name": seen["name"], "kind": kind})
+        elif mid == 0 and i > 1:
+            out.append({"slot": i, "menu_id": 0, "name": None, "kind": "empty"})
+        elif str(mid) in known:
+            out.append({"slot": i, "menu_id": mid, "name": known[str(mid)], "kind": "ha"})
+        elif mid in lib:
+            out.append({"slot": i, "menu_id": mid, "name": lib[mid], "kind": "ha"})
+        elif mid in OFFICIAL:
+            out.append({"slot": i, "menu_id": mid, "name": OFFICIAL[mid], "kind": "xiaomi"})
+        elif mid < 100:
+            out.append({"slot": i, "menu_id": mid, "name": None, "kind": "xiaomi"})
+        else:
+            out.append({"slot": i, "menu_id": mid, "name": None, "kind": "app"})  # eticheta o pune interfața
+    return out
+
+
+async def api_state(request):
+    now = time.time()
+    if _cache["data"] is None or now - _cache["t"] > max(0.8, refresh_seconds() - 0.5):
+        props, temp, err = await read_device()
+        if temp is not None:
+            _history.append((round(now), temp))
+            cutoff = now - 30 * 60
+            while _history and _history[0][0] < cutoff:
+                _history.pop(0)
+        st = props.get("status")
+        menu = prof.decode_menu(props.get("menu") or "") if props.get("menu") else None
+        if menu and 1 <= menu["slot"] <= 8 and menu["name"]:
+            learned = jload("learned.json", {})
+            cur = {"menu_id": menu["menu_id"], "name": menu["name"]}
+            if learned.get(str(menu["slot"])) != cur:
+                learned[str(menu["slot"])] = cur
+                jsave("learned.json", learned)
+        _cache["data"] = {
+            "temperature": temp,
+            "status": st,
+            "on": props.get("on"), "fault": props.get("fault"),
+            "left": props.get("left"), "working": props.get("working"),
+            "heat": props.get("heat"), "target_temp": props.get("target_temp"), "phase": props.get("phase"), "fire_gears": props.get("fire_gears"),
+            "menu": menu,
+            "slots": slot_names(prof.decode_slots(props.get("custom_details") or "")),
+            "error": err,
+        }
+        _cache["t"] = now
+    return web.json_response({**_cache["data"], "history": _history[-1800:]})
+
+
+async def api_programs(request):
+    return web.json_response(jload("programs.json", []))
+
+
+async def api_save_program(request):
+    body = await request.json()
+    try:
+        steps = prof.normalize_steps(body.get("steps", []))
+    except prof.ProgramError as e:
+        raise web.HTTPBadRequest(text=tr_err(e))
+    progs = jload("programs.json", [])
+    pid = body.get("id") or uuid.uuid4().hex[:10]
+    existing = next((p for p in progs if p["id"] == pid), None)
+    menu_id = existing.get("menu_id") if existing else 0x00E00000 + (int(time.time()) & 0xFFFFF)
+    item = {"id": pid, "name": (body.get("name") or "Program").strip()[:40], "steps": steps,
+            "menu_id": menu_id, "updated": int(time.time())}
+    progs = [p for p in progs if p["id"] != pid] + [item]
+    jsave("programs.json", progs)
+    return web.json_response(item)
+
+
+async def api_delete_program(request):
+    pid = request.match_info["pid"]
+    jsave("programs.json", [p for p in jload("programs.json", []) if p["id"] != pid])
+    return web.json_response({"ok": True})
+
+
+async def api_preview(request):
+    body = await request.json()
+    try:
+        hx = prof.build(body.get("steps", []), body.get("menu_id") or 0x00E00001, int(body.get("slot", 8)))
+    except prof.ProgramError as e:
+        raise web.HTTPBadRequest(text=tr_err(e))
+    return web.json_response({"hex": hx, "name": prof.clean_name(body.get("name", ""))})
+
+
+async def api_write(request):
+    body = await request.json()
+    opt = load_options()
+    slot = int(body.get("slot", 8))
+    if not 1 <= slot <= 8:
+        raise web.HTTPBadRequest(text=tr("Poziția trebuie să fie între 1 și 8."))
+    if not opt.get("xiaomi_user_id"):
+        raise web.HTTPBadRequest(text=tr("Completează xiaomi_user_id în configurația aplicației HobPilot."))
+    menu_id = next_menu_id()
+    try:
+        hx = prof.build(body.get("steps", []), menu_id, slot)
+    except prof.ProgramError as e:
+        raise web.HTTPBadRequest(text=tr_err(e))
+    name = prof.clean_name(body.get("name", ""))
+    res = await ha.service("xiaomi_miot", "call_action", {
+        "entity_id": opt["device_entity"], "siid": 3, "aiid": 5,
+        "params": [prof.gbk_name(name), hx, f"uid_{opt['xiaomi_user_id']}", 0], "throw": False})
+    await asyncio.sleep(3)
+    props = await ha.service("xiaomi_miot", "get_properties", {
+        "entity_id": opt["device_entity"], "mapping": {"custom_details": {"siid": 3, "piid": 12}}, "throw": False})
+    ids = prof.decode_slots((props or {}).get("custom_details") or "")
+    ok = menu_id in ids
+    if ok:
+        known = jload("slots.json", {})
+        known[str(menu_id)] = name
+        jsave("slots.json", known)
+        meta = jload("meta.json", {})
+        meta[str(menu_id)] = prof.normalize_steps(body.get("steps", []))
+        jsave("meta.json", meta)
+        shift_learned(slot, +1)
+        learned = jload("learned.json", {})
+        learned[str(ids.index(menu_id) + 1)] = {"menu_id": menu_id, "name": name}
+        jsave("learned.json", learned)
+    _cache["data"] = None
+    return web.json_response({"ok": ok, "name": name, "slot": slot, "menu_id": menu_id,
+                              "response": res, "slots": slot_names(ids)})
+
+
+async def api_delete_slot(request):
+    body = await request.json()
+    opt = load_options()
+    slot = int(body.get("slot", 0))
+    if not 1 <= slot <= 8:
+        raise web.HTTPBadRequest(text=tr("Poziție invalidă."))
+    res = await ha.service("xiaomi_miot", "call_action", {
+        "entity_id": opt["device_entity"], "siid": 3, "aiid": 6,
+        "params": [INFORMATION, f"uid_{opt['xiaomi_user_id']}", slot, 0], "throw": False})
+    shift_learned(slot, -1)
+    _cache["data"] = None
+    return web.json_response({"ok": True, "response": res})
+
+
+async def api_action(request):
+    body = await request.json()
+    opt = load_options()
+    aiid = {"pause": 2, "resume": 3, "cancel": 4, "next": 8}.get(body.get("cmd"))
+    if not aiid:
+        raise web.HTTPBadRequest(text=tr("Comandă necunoscută."))
+    res = await ha.service("xiaomi_miot", "call_action", {
+        "entity_id": opt["device_entity"], "siid": 3, "aiid": aiid,
+        "params": [INFORMATION, f"uid_{opt['xiaomi_user_id']}"], "throw": False})
+    _cache["data"] = None
+    return web.json_response({"ok": True, "response": res})
+
+
+SLEEP = float(os.environ.get("PLITA_STEP_DELAY", "2.5"))
+COOKING = {2, 4, 9, 10, 12}
+
+
+REFRESH_CHOICES = (1, 2, 3, 5, 10, 30)
+
+
+def refresh_seconds():
+    v = jload("settings.json", {}).get("refresh_seconds", 4)
+    try:
+        return max(1, min(60, int(v)))
+    except Exception:
+        return 4
+
+
+async def api_settings(request):
+    st = {"refresh_seconds": 4, **jload("settings.json", {})}
+    if request.method == "POST":
+        body = await request.json()
+        if "refresh_seconds" in body:
+            st["refresh_seconds"] = max(1, min(60, int(body["refresh_seconds"])))
+        if "lang" in body:
+            st["lang"] = body["lang"] if body["lang"] in LANGS else None   # None = automat, după Home Assistant
+        jsave("settings.json", st)
+    return web.json_response({**st, "refresh_choices": REFRESH_CHOICES,
+                              "langs": [{"code": c, "name": n} for c, n in LANG_NAMES.items()]})
+
+
+_ha_lang = {"t": 0, "v": None}
+
+
+async def api_ha_language(request):
+    """Limba sistemului din Home Assistant (GET /api/config → "language"); rezervă pentru detectarea automată."""
+    if time.time() - _ha_lang["t"] > 600:
+        _ha_lang["t"] = time.time()
+        try:
+            async with ha.session.get(f"{HA_URL}/config") as r:
+                if r.status < 400:
+                    _ha_lang["v"] = (await r.json()).get("language")
+        except Exception as e:
+            log(f"cannot read the Home Assistant language: {e}")
+    return web.json_response({"language": _ha_lang["v"]})
+
+
+async def finish_guard_loop(app):
+    """Siguranță: un program scris aici care se termină cu „până la temperatură” trebuie să se oprească
+    când temperatura e atinsă. Dacă plita continuă să încălzească, trimit oprirea gătitului."""
+    hits = 0
+    while True:
+        await asyncio.sleep(max(2, refresh_seconds()))
+        try:
+            meta = jload("meta.json", {})
+            opt = load_options()
+            if not meta or not opt.get("device_entity"):
+                continue
+            props = await ha.service("xiaomi_miot", "get_properties", {"entity_id": opt["device_entity"],
+                "mapping": {"menu": {"siid": 3, "piid": 1}, "status": {"siid": 2, "piid": 1},
+                            "temp": {"siid": 3, "piid": 7}, "phase": {"siid": 3, "piid": 2}},
+                "throw": False}) or {}
+            m = prof.decode_menu(props.get("menu") or "")
+            steps = meta.get(str(m["menu_id"])) if m else None
+            if props.get("status") != 2 or not steps or steps[-1]["type"] != "heat":
+                hits = 0
+                continue
+            only_heat = all(x["type"] == "heat" for x in steps)
+            last_reached = isinstance(props.get("temp"), (int, float)) and props["temp"] >= steps[-1]["temp"]
+            phase_ok = only_heat or (isinstance(props.get("phase"), int) and props["phase"] >= len(steps) - 1)
+            hits = hits + 1 if (last_reached and phase_ok) else 0
+            if hits >= 2:      # confirmat la două citiri consecutive
+                log(f"safety stop: '{m['name']}' reached {props['temp']} °C "
+                    f"(target {steps[-1]['temp']} °C, phase {props.get('phase')})")
+                await ha.service("xiaomi_miot", "call_action", {"entity_id": opt["device_entity"], "siid": 3,
+                    "aiid": 4, "params": [INFORMATION, f"uid_{opt['xiaomi_user_id']}"], "throw": False})
+                hits = 0
+                await asyncio.sleep(20)
+        except Exception as e:
+            log(f"end-of-program check failed: {e}")
+
+
+async def api_config(request):
+    o = load_options()
+    return web.json_response({"device_entity": o.get("device_entity"),
+                              "temperature_entity": o.get("temperature_entity"),
+                              "has_user_id": bool(o.get("xiaomi_user_id")), "max_steps": prof.MAX_STEPS})
+
+
+async def index(request):
+    return web.FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@web.middleware
+async def errors(request, handler):
+    lang = request.headers.get("X-Lang") or jload("settings.json", {}).get("lang") or "en"
+    _lang.set(lang if lang in LANGS else "en")
+    try:
+        return await handler(request)
+    except web.HTTPException as e:
+        if e.status >= 400:
+            return web.json_response({"error": e.text}, status=e.status)
+        raise
+    except HAError as e:
+        return web.json_response({"error": str(e)}, status=502)
+    except Exception as e:
+        log(f"internal error: {e!r}")
+        return web.json_response({"error": tr("Eroare internă: {e}", e=e)}, status=500)
+
+
+async def on_startup(app):
+    await ha.start()
+    await detect_entities()
+    app["guard_task"] = asyncio.create_task(finish_guard_loop(app))
+    o = load_options()
+    log(f"started: HA_URL={HA_URL}, token={'yes' if TOKEN else 'MISSING'}, hob={o.get('device_entity') or '-'}, "
+        f"temperature={o.get('temperature_entity') or '-'}, user_id={'yes' if o.get('xiaomi_user_id') else 'MISSING'}, "
+        f"languages={len(LANGS)}")
+
+
+def make_app():
+    app = web.Application(middlewares=[errors])
+    app.on_startup.append(on_startup)
+    app.router.add_get("/", index)
+    app.router.add_get("/api/config", api_config)
+    app.router.add_get("/api/state", api_state)
+    app.router.add_get("/api/programs", api_programs)
+    app.router.add_post("/api/programs", api_save_program)
+    app.router.add_delete("/api/programs/{pid}", api_delete_program)
+    app.router.add_post("/api/preview", api_preview)
+    app.router.add_post("/api/write", api_write)
+    app.router.add_post("/api/delete_slot", api_delete_slot)
+    app.router.add_post("/api/action", api_action)
+    app.router.add_get("/api/settings", api_settings)
+    app.router.add_post("/api/settings", api_settings)
+    app.router.add_get("/api/ha_language", api_ha_language)
+    app.router.add_static("/i18n", STATIC / "i18n")
+    app.router.add_static("/fonts", STATIC / "fonts")
+    return app
+
+
+if __name__ == "__main__":
+    web.run_app(make_app(), host="0.0.0.0", port=int(os.environ.get("PORT", 8099)))

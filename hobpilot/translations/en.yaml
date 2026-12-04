@@ -1,0 +1,17 @@
+configuration:
+  xiaomi_user_id:
+    name: Xiaomi account ID
+    description: >-
+      Your numeric Xiaomi account ID (Mi Home app → Profile). The hob requires it
+      for every program it receives.
+  device_entity:
+    name: Hob entity
+    description: >-
+      The hob's main switch entity from the Xiaomi Miot integration, for example
+      switch.chunmi_v2_xxxx_switch_status. Leave empty for automatic detection.
+  temperature_entity:
+    name: Temperature sensor
+    description: >-
+      The hob's temperature sensor, for example sensor.chunmi_v2_xxxx_temperature.
+      Leave empty for automatic detection. Used only when the temperature cannot be
+      read directly from the hob.

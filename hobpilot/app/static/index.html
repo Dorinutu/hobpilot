@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HobPilot</title>
+<style>
+/* fontul Archivo (SIL OFL 1.1) e inclus local: interfața nu face cereri în afara rețelei tale */
+@font-face {
+  font-family:'Archivo';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url(fonts/archivo-vietnamese-standard-normal.woff2) format('woff2');
+  unicode-range: U+0102-0103,U+0110-0111,U+0128-0129,U+0168-0169,U+01A0-01A1,U+01AF-01B0,U+0300-0301,U+0303-0304,U+0308-0309,U+0323,U+0329,U+1EA0-1EF9,U+20AB;
+}
+@font-face {
+  font-family:'Archivo';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url(fonts/archivo-latin-ext-standard-normal.woff2) format('woff2');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+@font-face {
+  font-family:'Archivo';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  src: url(fonts/archivo-latin-standard-normal.woff2) format('woff2');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+:root{
+  --bg:#E8EBED; --surface:#F7F8F9; --ink:#1D2730; --muted:#5D6A75; --line:#CBD2D7;
+  --glass:#1A1F24; --glass-ink:#E9EDF0; --glass-muted:#8C99A4; --glass-line:#2F373E;
+  --accent:#FF6A13; --accent-ink:#fff; --danger:#C8322A; --ok:#2E8B57;
+  --cool:#7E3A33; --warm:#E5482B; --hot:#FFAE3D;
+  --r-s:6px; --r-m:12px; --r-l:20px;
+  --font:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#121619;--surface:#1A2025;--ink:#E5E9EC;--muted:#93A0AA;--line:#2B333A;
+    --glass:#0B0E11;--glass-line:#262E35;color-scheme:dark}
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:16px;line-height:1.45;
+  -webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.num{font-stretch:75%;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+
+/* bara de sus */
+.top{display:flex;align-items:center;gap:20px;padding:14px 24px;border-bottom:1px solid var(--line);
+  background:var(--surface);position:sticky;top:0;z-index:20}
+.brand{font-weight:800;font-size:22px;font-stretch:112%;letter-spacing:-.02em;margin:0}
+.tabs{display:flex;gap:4px;margin-left:8px}
+.tab{border:0;background:none;padding:8px 14px;border-radius:999px;color:var(--muted);font-weight:600;cursor:pointer}
+.tab[aria-selected="true"]{background:var(--ink);color:var(--surface)}
+.live{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:14px;color:var(--muted)}
+.live .t{font-size:22px;font-weight:700;color:var(--ink)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line)}
+.dot.cooking{background:var(--hot);box-shadow:0 0 0 4px color-mix(in srgb,var(--hot) 25%,transparent)}
+.dot.idle{background:var(--ok)}
+.lang{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 10px;font-size:14px;font-weight:600;cursor:pointer;max-width:190px;text-overflow:ellipsis}
+
+main{max-width:1280px;margin:0 auto;padding:28px 24px 80px}
+[hidden]{display:none!important}
+
+/* editor */
+.editor{display:grid;grid-template-columns:minmax(0,1fr) 440px;gap:32px;align-items:start}
+.name-in{width:100%;border:0;border-bottom:2px solid var(--line);background:none;padding:4px 0 8px;
+  font-size:40px;font-weight:800;font-stretch:88%;letter-spacing:-.02em}
+.name-in:focus{outline:none;border-color:var(--accent)}
+.hint{color:var(--muted);font-size:14px;margin:6px 0 0}
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 26px}
+.presets span{color:var(--muted);font-size:14px;align-self:center;margin-right:4px}
+.chip{border:1px solid var(--line);background:var(--surface);padding:7px 14px;border-radius:999px;cursor:pointer;font-size:14px}
+.chip:hover{border-color:var(--ink)}
+
+.steps{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:0}
+.step{display:grid;grid-template-columns:44px 1fr;gap:0 16px;position:relative;padding-bottom:18px}
+.step:not(:last-child)::before{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:var(--line)}
+.step-n{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:18px;
+  background:var(--surface);border:2px solid var(--line);font-stretch:75%}
+.step-body{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);padding:14px 16px 16px}
+.step-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.seg{display:inline-flex;background:var(--bg);border-radius:999px;padding:3px;max-width:100%;overflow-x:auto;scrollbar-width:none}
+.seg button{white-space:nowrap;border:0;background:none;padding:6px 12px;border-radius:999px;font-size:14px;cursor:pointer;color:var(--muted);font-weight:600}
+.seg button[aria-pressed="true"]{background:var(--surface);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.step-tools{margin-left:auto;display:flex;gap:2px}
+.icon-btn{border:0;background:none;width:32px;height:32px;border-radius:8px;cursor:pointer;color:var(--muted);display:grid;place-items:center}
+.icon-btn:hover{background:var(--bg);color:var(--ink)}
+.icon-btn:disabled{opacity:.3;cursor:default;background:none}
+.step-desc{margin:10px 0 4px;font-size:14px;color:var(--muted)}
+.controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));gap:14px 22px;margin-top:10px}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:14px;color:var(--muted)}
+.ctl .lvl{font-size:13px;color:var(--muted);margin-top:-2px}
+.ctl output{font-size:26px;font-weight:700;color:var(--ink);white-space:nowrap}
+.ctl output small{font-size:14px;color:var(--muted);font-weight:500;margin-left:3px}
+input[type=range]{width:100%;appearance:none;height:28px;background:none;margin:2px 0 0}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:var(--track,var(--line))}
+input[type=range]::-moz-range-track{height:6px;border-radius:3px;background:var(--track,var(--line))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:22px;height:22px;border-radius:50%;margin-top:-8px;
+  background:var(--surface);border:2px solid var(--ink);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;background:var(--surface);border:2px solid var(--ink)}
+.power{--track:linear-gradient(90deg,var(--cool),var(--warm) 50%,var(--hot))}
+.temp{--track:linear-gradient(90deg,#8FA9C2,#E5482B 60%,#FFAE3D)}
+.add{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 0 60px}
+.add button{border:1px dashed var(--muted);background:none;padding:9px 14px;border-radius:var(--r-m);cursor:pointer;font-weight:600;font-size:14px}
+.add button:hover{border-style:solid;border-color:var(--ink)}
+.add button:disabled{opacity:.4;cursor:default}
+
+/* panoul de sticlă */
+.glass{position:sticky;top:84px;background:var(--glass);color:var(--glass-ink);border-radius:var(--r-l);padding:22px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.glass h2{margin:0 0 2px;font-size:15px;font-weight:600;color:var(--glass-muted)}
+.glass .big{font-size:40px;font-weight:800;line-height:1.05;margin:0}
+.glass .sub{color:var(--glass-muted);font-size:14px;margin:4px 0 0}
+.strip{width:100%;height:150px;display:block;margin:18px 0 6px}
+.strip text{font-family:var(--font);font-size:11px;fill:var(--glass-muted)}
+.slots{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:18px 0 0}
+.slot{border:1px solid var(--glass-line);background:none;color:var(--glass-ink);border-radius:10px;padding:8px 8px 7px;text-align:left;cursor:pointer;min-height:58px}
+.slot b{display:block;font-size:18px;font-stretch:75%}
+.slot span{display:block;font-size:12px;color:var(--glass-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slot:disabled{opacity:.45;cursor:not-allowed}
+.slot[aria-pressed="true"]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
+.slot.ha span{color:#F7B98E}
+.btn{border:0;border-radius:var(--r-m);padding:13px 18px;font-weight:700;cursor:pointer;font-size:15px}
+.btn.primary{background:var(--accent);color:var(--accent-ink);width:100%;margin-top:16px}
+.btn.primary:hover{filter:brightness(1.06)}
+.btn.ghost{background:none;border:1px solid var(--glass-line);color:var(--glass-ink);width:100%;margin-top:8px}
+.btn:disabled{opacity:.5;cursor:progress}
+.glass details{margin-top:16px;font-size:13px;color:var(--glass-muted)}
+.glass details code{display:block;word-break:break-all;margin-top:8px;font-size:11px;color:var(--glass-ink);opacity:.8}
+.glass .note{font-size:13px;color:var(--glass-muted);margin:14px 0 0;line-height:1.5}
+
+/* bibliotecă */
+.lib-head{display:flex;align-items:end;justify-content:space-between;gap:16px;margin-bottom:18px}
+.lib-head h1{margin:0;font-size:34px;font-weight:800;font-stretch:88%}
+.lib{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m);overflow:hidden;display:flex;flex-direction:column}
+.card .mini{background:var(--glass);padding:12px 14px 6px}
+.card .mini svg{width:100%;height:64px;display:block}
+.card .mini svg text{display:none}
+.card .in{padding:14px 16px 16px;display:flex;flex-direction:column;gap:6px;flex:1}
+.card h3{margin:0;font-size:20px;font-weight:700}
+.card p{margin:0;color:var(--muted);font-size:14px}
+.card .row{display:flex;gap:8px;margin-top:auto;padding-top:10px}
+.sbtn{border:1px solid var(--line);background:none;border-radius:8px;padding:7px 12px;cursor:pointer;font-weight:600;font-size:14px}
+.sbtn:hover{border-color:var(--ink)}
+.sbtn.danger{color:var(--danger)}
+.lib-empty{border:1px dashed var(--line);border-radius:var(--r-m);padding:40px;text-align:center;color:var(--muted)}
+
+/* plita live */
+.dash{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:28px;align-items:start}
+.reading{background:var(--glass);color:var(--glass-ink);border-radius:var(--r-l);padding:26px 26px 18px}
+.reading .temp-big{font-size:120px;font-weight:800;line-height:.9;margin:0;font-stretch:70%}
+.reading .temp-big small{font-size:40px;font-weight:600;color:var(--glass-muted);margin-left:6px}
+.reading .state{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:18px;font-weight:600}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--glass-line);border-radius:var(--r-m);overflow:hidden;margin-top:22px}
+.facts div{background:var(--glass);padding:12px 14px}
+.facts dt{font-size:13px;color:var(--glass-muted)}
+.facts dd{margin:2px 0 0;font-size:26px;font-weight:700}
+canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
+.ctrls{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+.ctrls .sbtn{border-color:var(--glass-line);color:var(--glass-ink);padding:10px 14px}
+.ctrls .sbtn.danger{color:#FF8A80}
+.side h2{font-size:20px;margin:0 0 4px}
+.side p{margin:0 0 14px;color:var(--muted);font-size:14px}
+.mem{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);overflow:hidden}
+.mem li{display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:center;padding:11px 14px;border-top:1px solid var(--line)}
+.mem li:first-child{border-top:0}
+.mem .n{font-weight:800;font-size:20px;font-stretch:75%;color:var(--muted)}
+.mem .nm{font-weight:600}
+.mem .k{display:block;font-size:12px;color:var(--muted);font-weight:500}
+.mem li.sel .n{color:var(--accent)}
+.mem li.free .nm{color:var(--muted);font-weight:500}
+.tr{margin-top:22px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);padding:16px}
+.tr h3{margin:0 0 4px;font-size:17px}
+.tr p{margin:0 0 12px}
+.tr .small{font-size:13px;margin:10px 0 0}
+.sw{display:flex;align-items:center;gap:10px;margin-top:14px;font-weight:600;cursor:pointer}
+.sw input{appearance:none;width:42px;height:24px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .2s}
+.sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}
+.sw input:checked{background:var(--accent)}
+.sw input:checked::after{transform:translateX(18px)}
+.warn{background:color-mix(in srgb,var(--danger) 12%,var(--surface));border:1px solid color-mix(in srgb,var(--danger) 35%,var(--line));
+  border-radius:var(--r-m);padding:12px 14px;font-size:14px;margin-bottom:16px}
+.reading .warn{background:color-mix(in srgb,var(--danger) 28%,var(--glass));border-color:color-mix(in srgb,var(--danger) 60%,var(--glass));color:#FFE3E0}
+
+/* mesaje */
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);background:var(--ink);color:var(--surface);
+  padding:12px 18px;border-radius:var(--r-m);font-weight:600;opacity:0;pointer-events:none;transition:.25s;max-width:90vw;z-index:50}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.toast.bad{background:var(--danger);color:#fff}
+
+@media (max-width:980px){
+  .editor,.dash{grid-template-columns:1fr}
+  .glass{position:static}
+  .facts{grid-template-columns:repeat(2,1fr)}
+}
+@media (max-width:560px){
+  .top{flex-wrap:wrap;padding:12px 16px;gap:10px}
+  .tabs{order:3;width:100%;margin:0}
+  .live{margin-left:0}.lang{margin-left:auto}
+  main{padding:20px 14px 60px}
+  .name-in{font-size:30px}
+  .add{margin-left:0}
+  .seg{display:grid;grid-template-columns:repeat(3,1fr);border-radius:12px;width:100%}
+  .seg button{white-space:normal;border-radius:9px;line-height:1.2}
+  .step-tools{margin-left:auto}
+  .step{grid-template-columns:1fr}
+  .step-n{display:none}.step::before{display:none}
+  .reading .temp-big{font-size:88px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 class="brand">HobPilot</h1>
+  <nav class="tabs" role="tablist">
+    <button class="tab" role="tab" data-view="program" aria-selected="true">Program</button>
+    <button class="tab" role="tab" data-view="library" aria-selected="false">Bibliotecă</button>
+    <button class="tab" role="tab" data-view="device" aria-selected="false">Plita acum</button>
+  </nav>
+  <div class="live" aria-live="polite"><span class="dot" id="liveDot"></span><span id="liveState">Se conectează</span><span class="t num" id="liveTemp">–</span></div>
+  <select class="lang" id="langSel" aria-label="Limbă"></select>
+</header>
+
+<main>
+  <!-- PROGRAM -->
+  <section id="view-program" class="editor">
+    <div>
+      <input class="name-in" id="pname" maxlength="40" placeholder="Numele programului" aria-label="Numele programului">
+      <p class="hint" id="nameHint">Pe ecranul plitei apar cel mult 10 caractere. Literele pe care plita nu le poate afișa sunt simplificate sau omise.</p>
+      <div class="presets" id="presets"><span>Pornește de la un exemplu</span></div>
+      <ol class="steps" id="steps"></ol>
+      <div class="add">
+        <button data-add="heat">+ Încălzește până la o temperatură</button>
+        <button data-add="fire">+ Putere fixă pe timp</button>
+        <button data-add="hold">+ Menține temperatura</button>
+      </div>
+    </div>
+
+    <aside class="glass" aria-label="Rezumat și scriere pe plită">
+      <h2>Timp de gătit</h2>
+      <p class="big num" id="sumTime">0 min</p>
+      <p class="sub" id="sumText"></p>
+      <svg class="strip" id="strip" viewBox="0 0 400 150" preserveAspectRatio="none" role="img" aria-label="Curba de putere a programului"></svg>
+      <h2 style="margin-top:8px">Poziția în meniul plitei</h2>
+      <p class="sub" style="margin:0 0 2px">Programul nou intră pe poziția aleasă, iar cele de dedesubt coboară cu o poziție.</p>
+      <div class="slots" id="slotPick"></div>
+      <button class="btn primary" id="btnWrite">Scrie pe plită</button>
+      <button class="btn ghost" id="btnSave">Salvează în bibliotecă</button>
+      <p class="note">După scriere, rotește butonul plitei până la program și pornește-l din buton. Plita nu permite pornirea de la distanță.</p>
+      <details><summary>Codul trimis plitei</summary><code id="hex">–</code></details>
+    </aside>
+  </section>
+
+  <!-- BIBLIOTECĂ -->
+  <section id="view-library" hidden>
+    <div class="lib-head"><h1>Programele tale</h1><button class="sbtn" id="btnNew">Program nou</button></div>
+    <div class="lib" id="lib"></div>
+  </section>
+
+  <!-- PLITA ACUM -->
+  <section id="view-device" class="dash" hidden>
+    <div class="reading">
+      <div id="devErr" class="warn" hidden></div>
+      <p class="temp-big num"><span id="dTemp">–</span><small>°C</small></p>
+      <div class="state"><span class="dot" id="dDot"></span><span id="dState">–</span></div>
+      <dl class="facts">
+        <div><dt>Treaptă</dt><dd class="num" id="dHeat">–</dd></div>
+        <div><dt>Timp rămas</dt><dd class="num" id="dLeft">–</dd></div>
+        <div><dt>Pasul</dt><dd class="num" id="dPhase">–</dd></div>
+        <div><dt>A gătit</dt><dd class="num" id="dWork">–</dd></div>
+      </dl>
+      <canvas class="chart" id="chart" aria-label="Temperatura în ultimele 30 de minute"></canvas>
+      <div class="ctrls">
+        <button class="sbtn" data-cmd="pause">Pauză</button>
+        <button class="sbtn" data-cmd="resume">Reia</button>
+        <button class="sbtn" data-cmd="next">Treci la pasul următor</button>
+        <button class="sbtn danger" data-cmd="cancel">Oprește gătitul</button>
+      </div>
+    </div>
+    <div class="side">
+      <h2>Memoria plitei</h2>
+      <p id="selNow">Programul selectat acum pe plită apare evidențiat.</p>
+      <ul class="mem" id="mem"></ul>
+      <div class="tr">
+        <h3>Citire de la plită</h3>
+        <p>Cât de des citesc temperatura și starea plitei. Mai des înseamnă date mai proaspete, dar mai multe cereri către plită.</p>
+        <div class="seg" role="group" aria-label="Frecvența de citire" id="refreshSeg"></div>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = s => document.querySelector(s);
+
+/* ---------- limbă ---------- */
+// Textele stau în i18n/<cod>.json (cheia = textul în română). O limbă nouă = un fișier nou acolo.
+let LANG = "en", DICT = {}, STATUS_MAP = {}, LANG_LIST = [], LANG_PREF = null;   // LANG_PREF null = automat
+const _dicts = {};
+function T(s, p){
+  const t = DICT[s] || s;
+  return p ? t.replace(/\{(\w+)\}/g, (m,k)=> p[k] ?? m) : t;
+}
+const statusText = st => st==null ? (STATUS_MAP.none||"–") : (STATUS_MAP[st===10 ? 9 : st] || STATUS_MAP.unknown || String(st));
+// textele fixe din pagină, reținute o dată în română și traduse la fiecare schimbare de limbă
+const STATIC_TXT = [], STATIC_ATTR = [];
+(function captureStatic(){
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for(let n; (n = w.nextNode());){ const k = n.nodeValue.trim(); if(k && !n.parentElement.closest("script,style,select")) STATIC_TXT.push([n, k, n.nodeValue]); }
+  document.querySelectorAll("[placeholder],[aria-label],[title]").forEach(el=>{
+    for(const a of ["placeholder","aria-label","title"]) if(el.hasAttribute(a)) STATIC_ATTR.push([el, a, el.getAttribute(a)]); });
+})();
+function applyStatic(){
+  for(const [n,k,raw] of STATIC_TXT) n.nodeValue = raw.replace(k, T(k));
+  for(const [el,a,k] of STATIC_ATTR) el.setAttribute(a, T(k));
+}
+// potrivește un cod de limbă (din HA sau din browser) cu limbile disponibile
+function matchLang(code){
+  if(!code || typeof code !== "string") return null;
+  const lc = code.replace("_","-").toLowerCase(), codes = LANG_LIST.map(l=>l.code);
+  const exact = codes.find(x=>x.toLowerCase()===lc); if(exact) return exact;
+  if(/^zh-(hant|tw|hk|mo)/.test(lc)) return codes.includes("zh-Hant") ? "zh-Hant" : null;
+  if(lc.startsWith("zh")) return codes.includes("zh-Hans") ? "zh-Hans" : null;
+  if(lc.startsWith("sr-latn") || lc==="sr-me") return codes.includes("sr-Latn") ? "sr-Latn" : null;
+  const base = lc.split("-")[0];
+  if(base==="no" || base==="nn") return codes.includes("nb") ? "nb" : null;
+  return codes.find(x=>x.toLowerCase()===base) || null;
+}
+async function detectHaLang(){
+  // 1. limba interfeței Home Assistant: add-on-ul rulează într-un iframe pe aceeași adresă, iar HA o scrie în <html lang>
+  for(const w of [window.parent, window.top]){
+    try{ if(w && w!==window){ const m = matchLang(w.document.documentElement.lang); if(m) return m; } }catch(e){}
+  }
+  // 2. limba aleasă în profilul HA, păstrată de interfața HA în browser
+  try{ const v = localStorage.getItem("selectedLanguage"); const m = matchLang(v && JSON.parse(v)); if(m) return m; }catch(e){}
+  // 3. limba sistemului din configurația Home Assistant
+  try{ const m = matchLang((await api("api/ha_language")).language); if(m) return m; }catch(e){}
+  // 4. limba browserului
+  for(const l of (navigator.languages || [navigator.language])){ const m = matchLang(l); if(m) return m; }
+  return "en";
+}
+async function loadDict(code){
+  if(!_dicts[code]){ const r = await fetch(`i18n/${encodeURIComponent(code)}.json`); if(!r.ok) throw new Error(r.status); _dicts[code] = await r.json(); }
+  return _dicts[code];
+}
+async function setLang(code){
+  let d; try{ d = await loadDict(code); }catch(e){ code = "en"; d = await loadDict("en").catch(()=>({})); }
+  LANG = code; DICT = d.t || {}; STATUS_MAP = d.status || {};
+  document.documentElement.lang = code;
+  applyStatic(); renderLangSel();
+}
+function renderLangSel(){
+  const sel = $("#langSel");
+  sel.innerHTML = `<option value="auto">${esc(T("Automat (limba din Home Assistant)"))}</option>` +
+    LANG_LIST.map(l=>`<option value="${esc(l.code)}" lang="${esc(l.code)}">${esc(l.name)}</option>`).join("");
+  sel.value = LANG_PREF || "auto";
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function savedSlot(){ try{ const v = +localStorage.getItem("plita_slot"); return v>=2 && v<=8 ? v : 2; }catch(e){ return 2; } }
+let state = {steps: [], name: "", id: null, menu_id: null, slot: savedSlot()};
+let device = null, cfg = {max_steps: 12};
+
+const PRESETS = [
+  {name:"Fierbe și fierbe încet", steps:[{type:"heat",temp:100,power:99,max_minutes:30},{type:"fire",power:30,minutes:20}]},
+  {name:"Paste", steps:[{type:"heat",temp:100,power:99,max_minutes:30},{type:"fire",power:60,minutes:10}]},
+  {name:"Supă", steps:[{type:"heat",temp:100,power:99,max_minutes:30},{type:"fire",power:25,minutes:45}]},
+  {name:"Ciorbă", steps:[{type:"heat",temp:100,power:99,max_minutes:30},{type:"fire",power:35,minutes:30},{type:"fire",power:15,minutes:15}]},
+  {name:"Ouă fierte", steps:[{type:"heat",temp:100,power:99,max_minutes:20},{type:"fire",power:40,minutes:9}]},
+  {name:"Sos la foc mic", steps:[{type:"heat",temp:95,power:60,max_minutes:20},{type:"hold",temp:92,power:30,minutes:40}]},
+];
+const DEF = {
+  fire:{type:"fire",power:40,minutes:10},
+  heat:{type:"heat",temp:100,power:99,max_minutes:30},
+  hold:{type:"hold",temp:95,power:40,minutes:30},
+};
+const TYPES = [["heat","Până la temperatură"],["fire","Putere fixă"],["hold","Menține temperatura"]];   // etichetele trec prin T()
+const DESC = {
+  heat:"Încălzește cu puterea aleasă până când senzorul atinge temperatura, apoi trece singur la pasul următor. Dacă e ultimul pas, plita se oprește.",
+  fire:"Gătește la aceeași treaptă de putere cât timp alegi.",
+  hold:"Plita își reglează singură puterea ca să țină temperatura până la final. Poate fi doar ultimul pas.",
+};
+
+function heatColor(p){ // 1..99 -> albastru, chihlimbar, roșu
+  const t = Math.max(0, Math.min(1, (p-1)/98));
+  const st = [[126,58,51],[229,72,43],[255,174,61]];
+  const [a,b,u] = t < .5 ? [st[0],st[1],t/.5] : [st[1],st[2],(t-.5)/.5];
+  return `rgb(${a.map((v,i)=>Math.round(v+(b[i]-v)*u)).join(",")})`;
+}
+const fmtMin = m => m >= 60 ? `${Math.floor(m/60)} h ${m%60 ? m%60+" min" : ""}`.trim() : `${m} min`;
+
+/* ---------- curba de putere ---------- */
+function stripSVG(steps, opts={}){
+  const W=400,H=150,top=22,base=H-24;
+  if(!steps.length) return `<text x="${W/2}" y="${H/2}" text-anchor="middle">${T("Adaugă primul pas")}</text>`;
+  const widths = steps.map(s => s.type==="heat" ? Math.max(6, Math.min(s.max_minutes, 14)) : s.minutes);
+  const total = widths.reduce((a,b)=>a+b,0);
+  let x=0, out=`<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="rgba(255,255,255,.18)"/></pattern></defs>`;
+  out += `<line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="rgba(255,255,255,.15)"/>`;
+  steps.forEach((s,i)=>{
+    const w = widths[i]/total*W, h = (s.power/99)*(base-top);
+    const c = heatColor(s.power);
+    out += `<rect x="${x+1}" y="${base-h}" width="${Math.max(w-2,2)}" height="${h}" rx="3" fill="${c}" opacity="${s.type==='hold'?.75:1}"/>`;
+    if(s.type==="heat") out += `<rect x="${x+1}" y="${base-h}" width="${Math.max(w-2,2)}" height="${h}" rx="3" fill="url(#hatch)"/>`;
+    if(s.type!=="fire"){
+      out += `<line x1="${x}" y1="${top-8}" x2="${x+w}" y2="${top-8}" stroke="${c}" stroke-dasharray="3 3"/>`;
+      out += `<text x="${x+4}" y="${top-12}">${s.type==='heat' ? T("până la {t} °C",{t:s.temp}) : s.temp+" °C"}</text>`;
+    }
+    out += `<text x="${x+4}" y="${H-8}">${i+1}. ${s.type==='heat'?'≤ '+s.max_minutes:s.minutes} min</text>`;
+    x += w;
+  });
+  return out;
+}
+
+/* ---------- editor ---------- */
+const lvl = p => T("Nivel {n} din 10",{n:Math.max(1,Math.round(p/9.9))});
+function ctl(label, key, val, min, max, unit, cls){
+  label = T(label);
+  return `<div class="ctl"><label>${label}<output class="num">${val}<small>${unit}</small></output></label>
+    <input type="range" class="${cls}" min="${min}" max="${max}" value="${val}" data-k="${key}" aria-label="${label}">
+    ${cls==="power" ? `<div class="lvl">${lvl(val)}</div>` : ""}</div>`;
+}
+function renderSteps(){
+  const ol = $("#steps");
+  ol.innerHTML = state.steps.map((s,i)=>{
+    const last = i===state.steps.length-1;
+    let c = "";
+    if(s.type==="heat") c = ctl("Temperatura țintă","temp",s.temp,40,190," °C","temp") + ctl("Putere","power",s.power,1,99,"","power") + ctl("Timp maxim","max_minutes",s.max_minutes,1,120," min","");
+    if(s.type==="fire") c = ctl("Putere","power",s.power,1,99,"","power") + ctl("Durată","minutes",s.minutes,1,240," min","");
+    if(s.type==="hold") c = ctl("Temperatura","temp",s.temp,40,190," °C","temp") + ctl("Putere de pornire","power",s.power,1,99,"","power") + ctl("Durată","minutes",s.minutes,1,240," min","");
+    const seg = TYPES.map(([t,l])=>`<button type="button" data-type="${t}" aria-pressed="${s.type===t}" ${t==='hold'&&!last?`disabled title="${T("Doar ca ultim pas")}"`:''}>${T(l)}</button>`).join("");
+    return `<li class="step" data-i="${i}">
+      <div class="step-n" aria-hidden="true">${i+1}</div>
+      <div class="step-body">
+        <div class="step-head"><div class="seg" role="group" aria-label="${T("Tipul pasului {n}",{n:i+1})}">${seg}</div>
+          <div class="step-tools">
+            <button class="icon-btn" data-mv="-1" aria-label="${T("Mută pasul mai sus")}" ${i===0?'disabled':''}>↑</button>
+            <button class="icon-btn" data-mv="1" aria-label="${T("Mută pasul mai jos")}" ${last?'disabled':''}>↓</button>
+            <button class="icon-btn" data-del aria-label="${T("Șterge pasul")}">✕</button></div></div>
+        <p class="step-desc">${T(DESC[s.type])}</p>
+        <div class="controls">${c}</div>
+      </div></li>`;
+  }).join("");
+  document.querySelectorAll(".add button").forEach(b=>{
+    b.disabled = state.steps.length>=cfg.max_steps || (state.steps.at(-1)?.type==="hold");
+  });
+  renderSummary();
+}
+function renderSummary(){
+  const s = state.steps;
+  const timed = s.filter(x=>x.type!=="heat").reduce((a,b)=>a+b.minutes,0);
+  const heats = s.filter(x=>x.type==="heat");
+  $("#sumTime").textContent = fmtMin(timed);
+  $("#sumText").textContent = !s.length ? T("Programul nu are pași.") :
+    T(s.length===1?"{n} pas":"{n} pași",{n:s.length}) + (heats.length ? T(", plus încălzirea până la {list}",{list:heats.map(h=>h.temp+" °C").join(T(" și "))}) : "");
+  $("#strip").innerHTML = stripSVG(s);
+  schedulePreview();
+}
+let pvT;
+function schedulePreview(){
+  clearTimeout(pvT);
+  pvT = setTimeout(async ()=>{
+    if(!state.steps.length){ $("#hex").textContent="–"; return; }
+    try{ const r = await api("api/preview",{method:"POST",body:{steps:state.steps,slot:state.slot,name:state.name,menu_id:state.menu_id}});
+      $("#hex").textContent = r.hex; $("#nameHint").textContent = T("Pe plită va apărea „{name}”.",{name:r.name}); }
+    catch(e){ $("#hex").textContent = e.message; }
+  }, 250);
+}
+$("#steps").addEventListener("input", e=>{
+  const r = e.target.closest("input[type=range]"); if(!r) return;
+  const i = +r.closest(".step").dataset.i, k = r.dataset.k;
+  state.steps[i][k] = +r.value;
+  const out = r.parentElement.querySelector("output");
+  out.firstChild.nodeValue = r.value;
+  const lv = r.parentElement.querySelector(".lvl"); if(lv) lv.textContent = lvl(+r.value);
+  renderSummary();
+});
+$("#steps").addEventListener("click", e=>{
+  const li = e.target.closest(".step"); if(!li) return; const i = +li.dataset.i;
+  const t = e.target.closest("[data-type]"), mv = e.target.closest("[data-mv]"), del = e.target.closest("[data-del]");
+  if(t && !t.disabled){ state.steps[i] = {...DEF[t.dataset.type], ...pick(state.steps[i], t.dataset.type)}; }
+  else if(mv){ const j = i + +mv.dataset.mv; [state.steps[i],state.steps[j]]=[state.steps[j],state.steps[i]];
+    if(state.steps.slice(0,-1).some(s=>s.type==="hold")) { [state.steps[i],state.steps[j]]=[state.steps[j],state.steps[i]]; toast(T("„Menține temperatura” trebuie să rămână ultimul pas."),true); return; } }
+  else if(del){ state.steps.splice(i,1); }
+  else return;
+  renderSteps();
+});
+function pick(old, type){ const keep = {...DEF[type]};
+  if("power" in old) keep.power = old.power; if("temp" in old && "temp" in keep) keep.temp = old.temp;
+  if("minutes" in old && "minutes" in keep) keep.minutes = old.minutes; return keep; }
+document.querySelectorAll(".add button").forEach(b=>b.addEventListener("click", ()=>{
+  state.steps.push({...DEF[b.dataset.add]}); renderSteps();
+  $("#steps").lastElementChild?.scrollIntoView({behavior:"smooth",block:"nearest"});
+}));
+$("#pname").addEventListener("input", e=>{ state.name = e.target.value; state.preset = null; schedulePreview(); });
+function renderPresets(){
+  $("#presets").querySelectorAll(".chip").forEach(c=>c.remove());
+  PRESETS.forEach(p=>{ const b=document.createElement("button"); b.className="chip"; b.textContent=T(p.name);
+    b.onclick=()=>loadProgram({name:T(p.name),steps:structuredClone(p.steps),preset:p}); $("#presets").append(b); });
+}
+function loadProgram(p){
+  // preset = exemplul din care a pornit; numele lui se traduce la schimbarea limbii, cât timp nu e modificat
+  state = {...state, steps: structuredClone(p.steps), name: p.name, id: p.id||null, menu_id: p.menu_id||null, preset: p.preset||null};
+  $("#pname").value = p.name; renderSteps(); show("program");
+}
+
+/* ---------- poziții ---------- */
+const slotName = s => s.name || (s.kind==="empty" ? T("liberă") : s.kind==="xiaomi" ? T("Program din fabrică {id}",{id:s.menu_id}) : T("Program din aplicație"));
+const writeLabel = () => T("Scrie pe plită, poziția {n}",{n:state.slot});
+function renderSlotPick(){
+  const slots = device?.slots?.length ? device.slots : Array.from({length:8},(_,i)=>({slot:i+1,name:null,kind:"empty"}));
+  $("#slotPick").innerHTML = slots.map(s=>`<button class="slot ${s.kind}" data-slot="${s.slot}" title="${esc(slotName(s))}" aria-pressed="${s.slot===state.slot}" ${s.slot===1?'disabled':''}>
+    <b>${s.slot}</b><span>${esc(slotName(s))}</span></button>`).join("");
+}
+$("#slotPick").addEventListener("click", e=>{ const b=e.target.closest(".slot"); if(!b || b.disabled) return;
+  state.slot = +b.dataset.slot; try{ localStorage.setItem("plita_slot", state.slot); }catch(e){} renderSlotPick(); $("#btnWrite").textContent = writeLabel(); schedulePreview(); });
+
+$("#btnWrite").addEventListener("click", async ()=>{
+  if(!state.steps.length) return toast(T("Adaugă cel puțin un pas."), true);
+  const last = device?.slots?.find(s=>s.slot===8);
+  if(last && last.kind!=="empty" &&
+     !confirm(T("Memoria plitei e plină. Programul nou intră pe poziția {slot}, celelalte coboară, iar „{name}” de pe poziția 8 iese din memorie. Continui?",{slot:state.slot,name:slotName(last)}))) return;
+  const b = $("#btnWrite"); b.disabled = true; const old = b.textContent; b.textContent = T("Se scrie pe plită…");
+  try{
+    const r = await api("api/write",{method:"POST",body:{steps:state.steps,slot:state.slot,name:state.name||"HA"}});
+    if(r.ok){ toast(T("„{name}” e pe plită, poziția {slot}.",{name:r.name,slot:r.slot})); device = {...(device||{}), slots:r.slots}; renderSlotPick(); }
+    else toast(T("Plita a primit comanda, dar programul nu apare în memorie. Încearcă din nou."), true);
+  }catch(e){ toast(e.message, true); }
+  b.disabled = false; b.textContent = old;
+});
+$("#btnSave").addEventListener("click", async ()=>{
+  if(!state.steps.length) return toast(T("Adaugă cel puțin un pas."), true);
+  try{ const r = await api("api/programs",{method:"POST",body:{id:state.id,name:state.name||"Program",steps:state.steps}});
+    state.id = r.id; state.menu_id = r.menu_id; toast(T("„{name}” e salvat în bibliotecă.",{name:r.name})); loadLibrary(); }
+  catch(e){ toast(e.message, true); }
+});
+
+/* ---------- bibliotecă ---------- */
+async function loadLibrary(){
+  let list = []; try{ list = await api("api/programs"); }catch(e){}
+  list.sort((a,b)=>b.updated-a.updated);
+  $("#lib").innerHTML = list.length ? list.map(p=>`<article class="card" data-id="${p.id}">
+      <div class="mini"><svg viewBox="0 0 400 150" preserveAspectRatio="none">${stripSVG(p.steps)}</svg></div>
+      <div class="in"><h3>${esc(p.name)}</h3><p>${describe(p.steps)}</p>
+      <div class="row"><button class="sbtn" data-open>${T("Deschide")}</button><button class="sbtn danger" data-rm>${T("Șterge")}</button></div></div></article>`).join("")
+    : `<div class="lib-empty">${T("Nu ai salvat încă niciun program. Creează unul în Program și apasă Salvează în bibliotecă.")}</div>`;
+  window._lib = list;
+}
+function describe(steps){
+  return steps.map(s=> s.type==="heat" ? T("până la {t} °C",{t:s.temp}) : s.type==="fire" ? T("treapta {p}, {m}",{p:s.power,m:fmtMin(s.minutes)}) : T("ține {t} °C, {m}",{t:s.temp,m:fmtMin(s.minutes)})).join(T(", apoi "));
+}
+$("#lib").addEventListener("click", async e=>{
+  const card = e.target.closest(".card"); if(!card) return; const p = window._lib.find(x=>x.id===card.dataset.id);
+  if(e.target.closest("[data-open]")) loadProgram(p);
+  if(e.target.closest("[data-rm]") && confirm(T("Ștergi „{name}” din bibliotecă? Programul rămâne pe plită dacă l-ai scris deja.",{name:p.name}))){
+    await api(`api/programs/${p.id}`,{method:"DELETE"}); loadLibrary(); }
+});
+$("#btnNew").addEventListener("click", ()=>loadProgram({name:"",steps:[{...DEF.heat},{...DEF.fire}]}));
+
+/* ---------- plita acum ---------- */
+async function poll(){
+  try{
+    device = await api("api/state");
+    const cooking = [2,9,10,12].includes(device.status);
+    for(const d of [$("#liveDot"),$("#dDot")]) d.className = "dot " + (cooking ? "cooking" : device.status ? "idle" : "");
+    $("#liveState").textContent = statusText(device.status);
+    $("#liveTemp").textContent = device.temperature!=null ? `${Math.round(device.temperature)} °C` : "–";
+    $("#dTemp").textContent = device.temperature!=null ? Math.round(device.temperature) : "–";
+    $("#dState").textContent = statusText(device.status) + (device.menu?.name && cooking ? `: ${device.menu.name}` : "");
+    $("#dHeat").textContent = device.heat ?? "–";
+    $("#dLeft").textContent = device.left!=null ? fmtMin(device.left) : "–";
+    $("#dPhase").textContent = cooking && device.phase!=null ? device.phase : "–";
+    $("#dWork").textContent = device.working!=null ? fmtMin(device.working) : "–";
+    $("#devErr").hidden = !device.error; $("#devErr").textContent = device.error ? T("Nu pot citi plita: {e}",{e:device.error}) : "";
+    renderMem(); renderSlotPick(); drawChart(device.history||[]);
+  }catch(e){ $("#liveState").textContent = T("Fără legătură"); }
+}
+function renderMem(){
+  const sel = device?.menu?.slot;
+  $("#selNow").textContent = device?.menu?.name ? T("Pe plită e selectat acum „{name}”. Rotește butonul plitei peste o poziție ca să-i aflu numele exact.",{name:device.menu.name}) : T("Rotește butonul plitei peste o poziție ca să-i aflu numele exact.");
+  $("#mem").innerHTML = (device.slots||[]).map(s=>`<li class="${s.kind==='empty'?'free':''} ${s.slot===sel?'sel':''}">
+    <span class="n num">${s.slot}</span>
+    <span><span class="nm">${esc(s.kind==="empty" ? T("Liberă") : slotName(s))}</span><span class="k">${T({ha:"Creat în HobPilot",xiaomi:"Program din fabrică",app:"Creat în aplicația telefonului",empty:""}[s.kind]||"")}</span></span>
+    ${s.kind!=="empty" && s.slot>1 ? `<button class="sbtn danger" data-rmslot="${s.slot}">${T("Șterge")}</button>` : "<span></span>"}</li>`).join("")
+    || `<li class="free"><span></span><span class="nm">${T("Nu am putut citi memoria plitei.")}</span><span></span></li>`;
+}
+$("#mem").addEventListener("click", async e=>{
+  const b = e.target.closest("[data-rmslot]"); if(!b) return; const s = +b.dataset.rmslot;
+  const it = device.slots.find(x=>x.slot===s);
+  if(!confirm(T("Ștergi „{name}” din poziția {slot} a plitei?",{name:slotName(it),slot:s}))) return;
+  try{ await api("api/delete_slot",{method:"POST",body:{slot:s}}); toast(T("Poziția {slot} a fost golită.",{slot:s})); setTimeout(poll,2500); }
+  catch(e){ toast(e.message,true); }
+});
+document.querySelectorAll("[data-cmd]").forEach(b=>b.addEventListener("click", async ()=>{
+  if(b.dataset.cmd==="cancel" && !confirm(T("Oprești gătitul?"))) return;
+  try{ await api("api/action",{method:"POST",body:{cmd:b.dataset.cmd}}); toast(T("{cmd}: comandă trimisă.",{cmd:b.textContent})); setTimeout(poll,1500); }
+  catch(e){ toast(e.message,true); }
+}));
+function drawChart(hist){
+  const cv = $("#chart"); if(!cv || cv.offsetParent===null) return;
+  const dpr = devicePixelRatio||1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W*dpr; cv.height = H*dpr; const g = cv.getContext("2d"); g.scale(dpr,dpr); g.clearRect(0,0,W,H);
+  const now = Date.now()/1000, t0 = now-1800, lo = 0, hi = Math.max(120, ...hist.map(h=>h[1]+10));
+  const X = t => (t-t0)/1800*W, Y = v => H-18-(v-lo)/(hi-lo)*(H-28);
+  g.font = "11px Archivo, sans-serif"; g.fillStyle = "rgba(255,255,255,.45)"; g.strokeStyle = "rgba(255,255,255,.08)";
+  for(const v of [25,50,75,100]){ g.beginPath(); g.moveTo(0,Y(v)); g.lineTo(W,Y(v)); g.stroke(); g.fillText(v+" °C",4,Y(v)-3); }
+  g.fillText(T("acum 30 min"),4,H-3); g.textAlign="right"; g.fillText(T("acum"),W-4,H-3);
+  if(hist.length<2) return;
+  const grad = g.createLinearGradient(0,Y(30),0,Y(110)); grad.addColorStop(0,"#8FA9C2"); grad.addColorStop(.6,"#E5482B"); grad.addColorStop(1,"#FFAE3D");
+  g.strokeStyle = grad; g.lineWidth = 2.5; g.lineJoin="round"; g.beginPath();
+  hist.forEach(([t,v],i)=> i ? g.lineTo(X(t),Y(v)) : g.moveTo(X(t),Y(v))); g.stroke();
+}
+
+let refreshMs = 4000, pollTimer = null;
+function startPolling(){ clearInterval(pollTimer); pollTimer = setInterval(()=>{ if(!document.hidden) poll(); }, refreshMs); }
+function renderRefresh(sec, choices){
+  $("#refreshSeg").innerHTML = choices.map(c=>`<button type="button" data-s="${c}" aria-pressed="${c===sec}">${c} s</button>`).join("");
+}
+$("#refreshSeg").addEventListener("click", async e=>{
+  const b = e.target.closest("[data-s]"); if(!b) return; const sec = +b.dataset.s;
+  try{ const st = await api("api/settings",{method:"POST",body:{refresh_seconds:sec}});
+    refreshMs = st.refresh_seconds*1000; renderRefresh(st.refresh_seconds, st.refresh_choices); startPolling();
+    toast(T("Citesc plita la fiecare {s} s.",{s:st.refresh_seconds})); }
+  catch(err){ toast(err.message,true); }
+});
+$("#langSel").addEventListener("change", async e=>{
+  LANG_PREF = e.target.value==="auto" ? null : e.target.value;
+  await setLang(LANG_PREF || await detectHaLang()); rerenderAll();
+  try{ await api("api/settings",{method:"POST",body:{lang:LANG_PREF}}); }catch(err){ toast(err.message,true); }
+});
+function rerenderAll(){
+  if(state.preset){ state.name = T(state.preset.name); $("#pname").value = state.name; }
+  renderPresets(); renderSteps(); renderSlotPick(); $("#btnWrite").textContent = writeLabel();
+  if(device){ $("#liveState").textContent = statusText(device.status); renderMem(); poll(); }
+  if(!$("#view-library").hidden) loadLibrary();
+}
+
+/* ---------- utilitare ---------- */
+async function api(url, o={}){
+  const r = await fetch(url,{method:o.method||"GET",headers:{"X-Lang":LANG, ...(o.body?{"Content-Type":"application/json"}:{})},body:o.body?JSON.stringify(o.body):undefined});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error || T("Eroare {s}",{s:r.status}));
+  return j;
+}
+let tT; function toast(msg,bad){ const t=$("#toast"); t.textContent=msg; t.className="toast show"+(bad?" bad":""); clearTimeout(tT); tT=setTimeout(()=>t.className="toast",4200); }
+function show(v){
+  document.querySelectorAll(".tab").forEach(t=>t.setAttribute("aria-selected", t.dataset.view===v));
+  for(const k of ["program","library","device"]) $("#view-"+k).hidden = k!==v;
+  if(v==="library") loadLibrary(); if(v==="device") poll();
+}
+document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>show(t.dataset.view)));
+
+(async ()=>{
+  let st = {};
+  try{ st = await api("api/settings"); }catch(e){}
+  LANG_LIST = st.langs?.length ? st.langs : [{code:"en",name:"English"}];
+  LANG_PREF = st.lang || null;
+  await setLang(LANG_PREF || await detectHaLang());
+  refreshMs = (st.refresh_seconds||4)*1000; renderRefresh(st.refresh_seconds||4, st.refresh_choices||[1,2,3,5,10,30]);
+  try{ cfg = await api("api/config"); if(!cfg.has_user_id) toast(T("Completează xiaomi_user_id în configurația aplicației HobPilot."), true);}catch(e){}
+  renderPresets();
+  loadProgram({name:T(PRESETS[0].name), steps:structuredClone(PRESETS[0].steps), preset:PRESETS[0]});
+  $("#btnWrite").textContent = writeLabel();
+  renderSlotPick(); poll(); startPolling();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,17 @@
+configuration:
+  xiaomi_user_id:
+    name: ID-ul contului Xiaomi
+    description: >-
+      ID-ul numeric al contului tău Xiaomi (aplicația Mi Home → Profil). Plita îl
+      cere la fiecare program pe care îl primește.
+  device_entity:
+    name: Entitatea plitei
+    description: >-
+      Comutatorul principal al plitei din integrarea Xiaomi Miot, de exemplu
+      switch.chunmi_v2_xxxx_switch_status. Lasă gol pentru detectare automată.
+  temperature_entity:
+    name: Senzor de temperatură
+    description: >-
+      Senzorul de temperatură al plitei, de exemplu sensor.chunmi_v2_xxxx_temperature.
+      Lasă gol pentru detectare automată. Se folosește doar când temperatura nu poate
+      fi citită direct de la plită.
