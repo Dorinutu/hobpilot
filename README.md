@@ -31,6 +31,8 @@
   because the hob does not allow remote start.
 - **Watch the hob live**: temperature with a 30-minute chart, the program running, the hob's memory,
   and pause/resume/next step/stop.
+- **Notifications** (for example Telegram, through any Home Assistant `notify` entity) when the hob moves to
+  the next step and when the program ends.
 - **Safety check**: stops a program that should have ended after reaching its target temperature.
 - **44 languages**: the interface follows your Home Assistant language automatically, and you can change it in the top bar.
 - **Fully local**: the interface loads nothing from the internet, and there is no telemetry.

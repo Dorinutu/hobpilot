@@ -410,16 +410,28 @@ async def api_settings(request):
             st["refresh_seconds"] = max(1, min(60, int(body["refresh_seconds"])))
         if "lang" in body:
             st["lang"] = body["lang"] if body["lang"] in LANGS else None   # None = automat, după Home Assistant
+        if isinstance(body.get("notify"), dict):
+            n = body["notify"]
+            ent = str(n.get("entity") or "")
+            st["notify"] = {"entity": ent if ent.startswith("notify.") else "",
+                            "on_step": bool(n.get("on_step", True)), "on_end": bool(n.get("on_end", True))}
         jsave("settings.json", st)
+    st.setdefault("notify", NOTIFY_DEFAULT)
     return web.json_response({**st, "refresh_choices": REFRESH_CHOICES,
                               "langs": [{"code": c, "name": n} for c, n in LANG_NAMES.items()]})
 
 
 _ha_lang = {"t": 0, "v": None}
 
+# ---- notificări (de ex. Telegram) prin entitățile notify.* din Home Assistant ----
+NOTIFY_DEFAULT = {"entity": "", "on_step": True, "on_end": True}
 
-async def api_ha_language(request):
-    """Limba sistemului din Home Assistant (GET /api/config → "language"); rezervă pentru detectarea automată."""
+
+def notify_settings():
+    return {**NOTIFY_DEFAULT, **(jload("settings.json", {}).get("notify") or {})}
+
+
+async def ha_language():
     if time.time() - _ha_lang["t"] > 600:
         _ha_lang["t"] = time.time()
         try:
@@ -428,39 +440,142 @@ async def api_ha_language(request):
                     _ha_lang["v"] = (await r.json()).get("language")
         except Exception as e:
             log(f"cannot read the Home Assistant language: {e}")
-    return web.json_response({"language": _ha_lang["v"]})
+    return _ha_lang["v"]
+
+
+async def notify_lang():
+    """Limba mesajelor: cea aleasă în interfață, altfel limba Home Assistant, altfel engleza."""
+    lang = jload("settings.json", {}).get("lang")
+    if lang in LANGS:
+        return lang
+    ha_l = (await ha_language() or "").replace("_", "-")
+    cands = [ha_l, ha_l.split("-")[0]]
+    if ha_l.lower().startswith("zh"):
+        cands.append("zh-Hant" if ha_l.lower() in ("zh-tw", "zh-hk", "zh-hant") else "zh-Hans")
+    for cand in cands:
+        if cand in LANGS:
+            return cand
+    return "en"
+
+
+async def send_notification(message, entity=None):
+    entity = entity or notify_settings()["entity"]
+    if not entity:
+        return False
+    await ha.service("notify", "send_message", {"entity_id": entity, "title": "HobPilot", "message": message})
+    log(f"notification sent to {entity}")
+    return True
+
+
+def step_text(st):
+    m = lambda v: f"{v // 60} h {v % 60} min" if v >= 60 else f"{v} min"
+    t = st.get("type")
+    if t == "heat":
+        return tr("până la {t} °C", t=st["temp"])
+    if t == "boost":
+        return tr("treapta {p} până la {t} °C", p=st["power"], t=st["temp"])
+    if t == "fire":
+        return tr("treapta {p}, {m}", p=st["power"], m=m(st["minutes"]))
+    return tr("ține {t} °C, {m}", t=st["temp"], m=m(st["minutes"]))
+
+
+async def notify_event(kind, name, steps=None, phase=None, temp=None):
+    """kind = "step" (a început pasul `phase`) sau "end" (programul s-a terminat)."""
+    ns = notify_settings()
+    if not ns["entity"] or not ns[{"step": "on_step", "end": "on_end"}[kind]]:
+        return
+    token = _lang.set(await notify_lang())
+    try:
+        name = name or tr("Program")
+        t = f"{round(temp)} °C" if isinstance(temp, (int, float)) else "–"
+        if kind == "end":
+            msg = tr("„{name}” s-a terminat. Temperatura: {temp}.", name=name, temp=t)
+        else:
+            n = phase - PHASE_BASE + 1
+            if steps and 1 <= n <= len(steps):
+                msg = tr("„{name}”: a început pasul {n} din {total} ({step}). Temperatura: {temp}.",
+                         name=name, n=n, total=len(steps), step=step_text(steps[n - 1]), temp=t)
+            else:
+                msg = tr("„{name}”: a început pasul {n}. Temperatura: {temp}.", name=name, n=n, temp=t)
+        await send_notification(msg, ns["entity"])
+    except Exception as e:
+        log(f"notification failed: {e}")
+    finally:
+        _lang.reset(token)
+
+
+async def api_notify_targets(request):
+    """Entitățile notify.* din Home Assistant (integrarea Telegram bot creează câte una pentru fiecare chat permis)."""
+    async with ha.session.get(f"{HA_URL}/states") as r:
+        states = await r.json() if r.status < 400 else []
+    out = [{"entity_id": x["entity_id"], "name": x.get("attributes", {}).get("friendly_name") or x["entity_id"]}
+           for x in states if x.get("entity_id", "").startswith("notify.")]
+    return web.json_response(sorted(out, key=lambda x: x["name"].lower()))
+
+
+async def api_notify_test(request):
+    body = await request.json()
+    entity = str(body.get("entity") or "")
+    if not entity.startswith("notify."):
+        raise web.HTTPBadRequest(text=tr("Alege unde trimit notificările."))
+    await send_notification(tr("Notificare de test de la HobPilot. Așa vei afla când plita trece la pasul următor "
+                               "și când se termină programul."), entity)
+    return web.json_response({"ok": True})
+
+
+async def api_ha_language(request):
+    """Limba sistemului din Home Assistant (GET /api/config → "language"); rezervă pentru detectarea automată."""
+    return web.json_response({"language": await ha_language()})
 
 
 PHASE_BASE = 0   # proprietatea `phase` (siid 3, piid 2) numără pașii de la 0 în timpul gătitului
 
 
 async def finish_guard_loop(app):
-    """Supraveghează programele scrise de HobPilot cât timp plita gătește.
+    """Citește plita în fundal (și cu interfața închisă).
 
     1. Pasul „boost” (putere fixă până la o temperatură): când senzorul atinge temperatura, trimit
        „pasul următor”; dacă e ultimul pas, opresc gătitul. Plita are timpul maxim ca rezervă.
     2. Siguranță: un program care se termină cu „până la temperatură” trebuie să se oprească când
        temperatura e atinsă. Dacă plita continuă să încălzească, trimit oprirea gătitului.
-    Fiecare decizie cere două citiri consecutive, ca să nu reacționez la o valoare izolată.
+    3. Notificări: la trecerea la pasul următor și la terminarea programului (oricare program, și cele din fabrică).
+    Fiecare comandă cere două citiri consecutive, ca să nu reacționez la o valoare izolată.
     """
     hits, key, done = 0, None, set()
+    prev = None      # (status, phase, menu) la citirea anterioară reușită
     while True:
-        await asyncio.sleep(max(1, min(refresh_seconds(), 3)))
+        cooking_now = prev is not None and prev[0] in COOKING
+        await asyncio.sleep(max(1, min(refresh_seconds(), 3)) if cooking_now else 5)
         try:
             meta = jload("meta.json", {})
             opt = load_options()
-            if not meta or not opt.get("device_entity"):
+            if not opt.get("device_entity") or (not meta and not notify_settings()["entity"]):
+                prev = None
                 continue
             props = await ha.service("xiaomi_miot", "get_properties", {"entity_id": opt["device_entity"],
                 "mapping": {"menu": {"siid": 3, "piid": 1}, "status": {"siid": 2, "piid": 1},
                             "temp": {"siid": 3, "piid": 7}, "phase": {"siid": 3, "piid": 2}},
                 "throw": False}) or {}
+            status = props.get("status")
+            if not isinstance(status, int):
+                continue          # plita n-a răspuns: păstrez starea anterioară, nu trimit nimic
             m = prof.decode_menu(props.get("menu") or "")
             steps = meta.get(str(m["menu_id"])) if m else None
             temp, phase = props.get("temp"), props.get("phase")
-            if props.get("status") != 2 or not steps or not isinstance(temp, (int, float)):
+
+            # --- notificări ---
+            if prev is not None:
+                was, now = prev[0] in COOKING, status in COOKING
+                if was and now and isinstance(phase, int) and isinstance(prev[1], int) and phase > prev[1]:
+                    await notify_event("step", m and m["name"], steps, phase, temp)
+                elif was and not now:
+                    await notify_event("end", (m and m["name"]) or prev[2], steps, None, temp)
+            prev = (status, phase, m and m["name"])
+
+            # --- comenzi către plită ---
+            if status != 2 or not steps or not isinstance(temp, (int, float)):
                 hits, key = 0, None
-                if props.get("status") != 2:
+                if status != 2:
                     done.clear()       # programul s-a terminat sau e în pauză: o nouă pornire începe curat
                 continue
             idx = phase - PHASE_BASE if isinstance(phase, int) else None
@@ -489,7 +604,7 @@ async def finish_guard_loop(app):
                 done.add(k)    # aceeași comandă nu se repetă pentru același pas
                 hits, key = 0, None
                 _cache["data"] = None
-                await asyncio.sleep(5 if action == "next" else 20)
+                await asyncio.sleep(2)
         except Exception as e:
             log(f"end-of-program check failed: {e}")
 
@@ -555,6 +670,8 @@ def make_app():
     app.router.add_get("/api/settings", api_settings)
     app.router.add_post("/api/settings", api_settings)
     app.router.add_get("/api/ha_language", api_ha_language)
+    app.router.add_get("/api/notify_targets", api_notify_targets)
+    app.router.add_post("/api/notify_test", api_notify_test)
     app.router.add_static("/i18n", STATIC / "i18n")
     app.router.add_static("/fonts", STATIC / "fonts")
     return app

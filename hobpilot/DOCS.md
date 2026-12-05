@@ -97,6 +97,14 @@ temperature_entity: ""
 
   ![Hob now, while cooking](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/hob-now.png)
 
+- **Notifications** (in **Hob now**): a message when the hob moves to the next step and/or when the program ends.
+  HobPilot sends it with the Home Assistant action `notify.send_message` to the notify entity you choose.
+  - For Telegram: add the **Telegram bot** integration in Home Assistant and an allowed chat. The integration
+    creates a `notify.*` entity for each allowed chat; pick it in the list and press **Send a test**.
+  - Any other notify entity works the same way.
+  - Messages are sent only while HobPilot is running. They use the interface language, or the Home Assistant
+    language when the interface is on **Automatic**.
+
 - **Language**: by default the interface follows your Home Assistant profile language.
   Pick another language in the top-right menu; **Automatic** goes back to the Home Assistant language.
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.3
+- Notifications: a message (for example on Telegram) when the hob moves to the next step and/or when the program
+  ends, sent through a Home Assistant notify entity (`notify.send_message`). Set it up in "Hob now", with a test button.
+  Works for every program, including the factory ones, while HobPilot is running.
+- The app folder no longer contains Python cache files.
+
 ## 1.0.2
 - New step "Power to temperature": cooks at the chosen power until the sensor reaches the target temperature.
   It is written to the hob as a fixed-power step; HobPilot watches the temperature and sends "next step"

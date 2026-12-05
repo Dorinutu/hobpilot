@@ -190,6 +190,9 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
 .tr h3{margin:0 0 4px;font-size:17px}
 .tr p{margin:0 0 12px}
 .tr .small{font-size:13px;margin:10px 0 0}
+.nsel{width:100%;border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;font-size:14px}
+.nchk{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0;font-size:14px}
+.nchk label{display:flex;align-items:center;gap:6px;cursor:pointer}
 .sw{display:flex;align-items:center;gap:10px;margin-top:14px;font-weight:600;cursor:pointer}
 .sw input{appearance:none;width:42px;height:24px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:background .2s}
 .sw input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .2s}
@@ -305,6 +308,17 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
         <h3>Citire de la plită</h3>
         <p>Cât de des citesc temperatura și starea plitei. Mai des înseamnă date mai proaspete, dar mai multe cereri către plită.</p>
         <div class="seg" role="group" aria-label="Frecvența de citire" id="refreshSeg"></div>
+      </div>
+      <div class="tr" id="notifyCard">
+        <h3>Notificări</h3>
+        <p>Primești un mesaj prin Home Assistant (de exemplu pe Telegram) când plita trece la pasul următor sau când programul se termină. Mesajele pleacă doar cât timp HobPilot rulează.</p>
+        <select class="nsel" id="notifySel" aria-label="Unde trimit notificările"></select>
+        <div class="nchk">
+          <label><input type="checkbox" id="notifyStep"> La pasul următor</label>
+          <label><input type="checkbox" id="notifyEnd"> La terminarea programului</label>
+        </div>
+        <button class="sbtn" id="notifyTest" type="button">Trimite un test</button>
+        <p class="small" id="notifyHint" hidden>Nu am găsit nicio entitate de notificare. Pentru Telegram adaugă în Home Assistant integrarea Telegram bot și un chat permis, apoi redeschide această pagină.</p>
       </div>
     </div>
   </section>
@@ -652,9 +666,38 @@ $("#langSel").addEventListener("change", async e=>{
   await setLang(LANG_PREF || await detectHaLang()); rerenderAll();
   try{ await api("api/settings",{method:"POST",body:{lang:LANG_PREF}}); }catch(err){ toast(err.message,true); }
 });
+/* ---------- notificări ---------- */
+let notifyCfg = {entity:"", on_step:true, on_end:true}, notifyTargets = [];
+function renderNotify(){
+  const ents = notifyTargets.map(t=>t.entity_id);
+  const opts = [["", T("Fără notificări")], ...notifyTargets.map(t=>[t.entity_id, t.name===t.entity_id ? t.name : `${t.name} (${t.entity_id})`])];
+  if(notifyCfg.entity && !ents.includes(notifyCfg.entity)) opts.push([notifyCfg.entity, notifyCfg.entity]);
+  $("#notifySel").innerHTML = opts.map(([v,l])=>`<option value="${esc(v)}" ${v===notifyCfg.entity?"selected":""}>${esc(l)}</option>`).join("");
+  $("#notifyStep").checked = notifyCfg.on_step; $("#notifyEnd").checked = notifyCfg.on_end;
+  const off = !notifyCfg.entity;
+  for(const el of [$("#notifyStep"),$("#notifyEnd"),$("#notifyTest")]) el.disabled = off;
+  $("#notifyHint").hidden = notifyTargets.length > 0;
+}
+async function loadNotifyTargets(){
+  try{ notifyTargets = await api("api/notify_targets"); }catch(e){ notifyTargets = []; }
+  renderNotify();
+}
+async function saveNotify(){
+  notifyCfg = {entity:$("#notifySel").value, on_step:$("#notifyStep").checked, on_end:$("#notifyEnd").checked};
+  renderNotify();
+  try{ const st = await api("api/settings",{method:"POST",body:{notify:notifyCfg}}); notifyCfg = st.notify || notifyCfg;
+    toast(notifyCfg.entity ? T("Notificările sunt pornite.") : T("Notificările sunt oprite.")); }
+  catch(err){ toast(err.message,true); }
+}
+for(const id of ["#notifySel","#notifyStep","#notifyEnd"]) $(id).addEventListener("change", saveNotify);
+$("#notifyTest").addEventListener("click", async ()=>{
+  try{ await api("api/notify_test",{method:"POST",body:{entity:$("#notifySel").value}}); toast(T("Am trimis mesajul de test.")); }
+  catch(err){ toast(err.message,true); }
+});
+
 function rerenderAll(){
   if(state.preset){ state.name = T(state.preset.name); $("#pname").value = state.name; }
-  renderPresets(); renderSteps(); renderSlotPick(); $("#btnWrite").textContent = writeLabel();
+  renderPresets(); renderSteps(); renderSlotPick(); renderNotify(); $("#btnWrite").textContent = writeLabel();
   if(device){ $("#liveState").textContent = statusText(device.status); renderMem(); poll(); }
   if(!$("#view-library").hidden) loadLibrary();
 }
@@ -681,6 +724,7 @@ document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>show
   LANG_PREF = st.lang || null;
   await setLang(LANG_PREF || await detectHaLang());
   refreshMs = (st.refresh_seconds||4)*1000; renderRefresh(st.refresh_seconds||4, st.refresh_choices||[1,2,3,5,10,30]);
+  notifyCfg = {...notifyCfg, ...(st.notify||{})}; loadNotifyTargets();
   try{ cfg = await api("api/config"); if(!cfg.has_user_id) toast(T("Completează xiaomi_user_id în configurația aplicației HobPilot."), true);}catch(e){}
   renderPresets();
   loadProgram({name:T(PRESETS[0].name), steps:structuredClone(PRESETS[0].steps), preset:PRESETS[0]});
