@@ -8,6 +8,11 @@ Pas (9 octeți): [flag, 0x80|ore, minute, temp1, temp2, putere, 0x14, 0x14, 0x14
   d8 0x80|h m  T  T  P   -> încălzește cu puterea P până atinge T °C (timpul = maxim), apoi trece mai departe
   48 ff    ff  e6 T  P   -> menține T °C până la final (ca în modul Temperature din aplicație)
   20 00    00  d2 b9 00  -> sfârșit
+
+Pasul „boost” (putere fixă până la o temperatură, urmărit de HobPilot) se scrie pe plită ca un pas
+cu putere fixă, cu timpul maxim drept durată; serverul trimite „pasul următor” când senzorul atinge
+temperatura (plita ignoră puterea aleasă în pasul „heat”). Dacă serverul nu rulează, plita trece mai
+departe la expirarea timpului.
 """
 import unicodedata
 
@@ -64,6 +69,10 @@ def normalize_steps(steps):
             out.append({"type": "heat", "temp": _clamp(s.get("temp", 100), 40, 190),
                         "power": _clamp(s.get("power", 99), 1, 99),
                         "max_minutes": _clamp(s.get("max_minutes", 30), 1, 120)})
+        elif t == "boost":
+            out.append({"type": "boost", "temp": _clamp(s.get("temp", 100), 40, 190),
+                        "power": _clamp(s.get("power", 99), 1, 99),
+                        "max_minutes": _clamp(s.get("max_minutes", 30), 1, 120)})
         elif t == "hold":
             if i != len(steps) - 1:
                 raise ProgramError("„Menține temperatura” poate fi doar ultimul pas.")
@@ -83,12 +92,15 @@ def build(steps, menu_id, index=8):
         if s["type"] == "fire":
             phases.append(fire_phase(s["power"], s["minutes"]))
             timed += s["minutes"]
+        elif s["type"] == "boost":
+            phases.append(fire_phase(s["power"], s["max_minutes"]))
+            timed += s["max_minutes"]
         elif s["type"] == "heat":
             phases.append(heat_phase(s["temp"], s["power"], s["max_minutes"]))
         else:
             phases.append(hold_phase(s["temp"], s["power"]))
             timed += s["minutes"]
-    types = {s["type"] for s in steps}
+    types = {"fire" if s["type"] == "boost" else s["type"] for s in steps}   # pe plită, „boost” e putere fixă
     if types <= {"fire"}:
         rtype = 1 if len(steps) == 1 else 2
     elif steps[-1]["type"] == "hold" and "fire" not in types:

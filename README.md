@@ -21,7 +21,10 @@
 
 ## What it does
 - **Build programs visually**, with up to 12 steps:
-  - **Heat to a temperature**: heats at the chosen power until the sensor reaches the target, then the next step starts.
+  - **Heat to a temperature**: heats until the sensor reaches the target, then the next step starts.
+    The hob may ignore the chosen power in this step.
+  - **Power to temperature**: a fixed power level until the sensor reaches the target. HobPilot watches the
+    temperature and sends "next step" to the hob; the maximum time is the fallback when HobPilot is not running.
   - **Fixed power**: a power level (1–99) for a set time.
   - **Hold temperature**: the hob regulates power to keep a temperature (last step only).
 - **Write them into the hob's menu** (positions 2–8). You start them with the hob's physical button,

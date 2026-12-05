@@ -217,7 +217,7 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
   main{padding:20px 14px 60px}
   .name-in{font-size:30px}
   .add{margin-left:0}
-  .seg{display:grid;grid-template-columns:repeat(3,1fr);border-radius:12px;width:100%}
+  .seg{display:grid;grid-template-columns:repeat(2,1fr);border-radius:12px;width:100%}
   .seg button{white-space:normal;border-radius:9px;line-height:1.2}
   .step-tools{margin-left:auto}
   .step{grid-template-columns:1fr}
@@ -250,6 +250,7 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
       <ol class="steps" id="steps"></ol>
       <div class="add">
         <button data-add="heat">+ Încălzește până la o temperatură</button>
+        <button data-add="boost">+ Putere fixă până la o temperatură</button>
         <button data-add="fire">+ Putere fixă pe timp</button>
         <button data-add="hold">+ Menține temperatura</button>
       </div>
@@ -391,11 +392,13 @@ const PRESETS = [
 const DEF = {
   fire:{type:"fire",power:40,minutes:10},
   heat:{type:"heat",temp:100,power:99,max_minutes:30},
+  boost:{type:"boost",temp:100,power:99,max_minutes:30},
   hold:{type:"hold",temp:95,power:40,minutes:30},
 };
-const TYPES = [["heat","Până la temperatură"],["fire","Putere fixă"],["hold","Menține temperatura"]];   // etichetele trec prin T()
+const TYPES = [["heat","Până la temperatură"],["boost","Putere până la temperatură"],["fire","Putere fixă"],["hold","Menține temperatura"]];   // etichetele trec prin T()
 const DESC = {
-  heat:"Încălzește cu puterea aleasă până când senzorul atinge temperatura, apoi trece singur la pasul următor. Dacă e ultimul pas, plita se oprește.",
+  heat:"Încălzește până când senzorul atinge temperatura, apoi trece singur la pasul următor. Dacă e ultimul pas, plita se oprește. Plita poate ignora puterea aleasă; pentru o putere exactă folosește „Putere până la temperatură”.",
+  boost:"Gătește la puterea aleasă. HobPilot urmărește temperatura și trece la pasul următor când o atinge (dacă e ultimul pas, oprește plita). Funcționează doar cât timp HobPilot rulează; altfel plita trece mai departe după timpul maxim.",
   fire:"Gătește la aceeași treaptă de putere cât timp alegi.",
   hold:"Plita își reglează singură puterea ca să țină temperatura până la final. Poate fi doar ultimul pas.",
 };
@@ -412,7 +415,7 @@ const fmtMin = m => m >= 60 ? `${Math.floor(m/60)} h ${m%60 ? m%60+" min" : ""}`
 function stripSVG(steps, opts={}){
   const W=400,H=150,top=22,base=H-24;
   if(!steps.length) return `<text x="${W/2}" y="${H/2}" text-anchor="middle">${T("Adaugă primul pas")}</text>`;
-  const widths = steps.map(s => s.type==="heat" ? Math.max(6, Math.min(s.max_minutes, 14)) : s.minutes);
+  const widths = steps.map(s => "max_minutes" in s ? Math.max(6, Math.min(s.max_minutes, 14)) : s.minutes);
   const total = widths.reduce((a,b)=>a+b,0);
   let x=0, out=`<defs><pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="3" height="6" fill="rgba(255,255,255,.18)"/></pattern></defs>`;
   out += `<line x1="0" y1="${base}" x2="${W}" y2="${base}" stroke="rgba(255,255,255,.15)"/>`;
@@ -423,9 +426,9 @@ function stripSVG(steps, opts={}){
     if(s.type==="heat") out += `<rect x="${x+1}" y="${base-h}" width="${Math.max(w-2,2)}" height="${h}" rx="3" fill="url(#hatch)"/>`;
     if(s.type!=="fire"){
       out += `<line x1="${x}" y1="${top-8}" x2="${x+w}" y2="${top-8}" stroke="${c}" stroke-dasharray="3 3"/>`;
-      out += `<text x="${x+4}" y="${top-12}">${s.type==='heat' ? T("până la {t} °C",{t:s.temp}) : s.temp+" °C"}</text>`;
+      out += `<text x="${x+4}" y="${top-12}">${s.type!=='hold' ? T("până la {t} °C",{t:s.temp}) : s.temp+" °C"}</text>`;
     }
-    out += `<text x="${x+4}" y="${H-8}">${i+1}. ${s.type==='heat'?'≤ '+s.max_minutes:s.minutes} min</text>`;
+    out += `<text x="${x+4}" y="${H-8}">${i+1}. ${"max_minutes" in s?'≤ '+s.max_minutes:s.minutes} min</text>`;
     x += w;
   });
   return out;
@@ -445,6 +448,7 @@ function renderSteps(){
     const last = i===state.steps.length-1;
     let c = "";
     if(s.type==="heat") c = ctl("Temperatura țintă","temp",s.temp,40,190," °C","temp") + ctl("Putere","power",s.power,1,99,"","power") + ctl("Timp maxim","max_minutes",s.max_minutes,1,120," min","");
+    if(s.type==="boost") c = ctl("Temperatura țintă","temp",s.temp,40,190," °C","temp") + ctl("Putere","power",s.power,1,99,"","power") + ctl("Timp maxim","max_minutes",s.max_minutes,1,120," min","");
     if(s.type==="fire") c = ctl("Putere","power",s.power,1,99,"","power") + ctl("Durată","minutes",s.minutes,1,240," min","");
     if(s.type==="hold") c = ctl("Temperatura","temp",s.temp,40,190," °C","temp") + ctl("Putere de pornire","power",s.power,1,99,"","power") + ctl("Durată","minutes",s.minutes,1,240," min","");
     const seg = TYPES.map(([t,l])=>`<button type="button" data-type="${t}" aria-pressed="${s.type===t}" ${t==='hold'&&!last?`disabled title="${T("Doar ca ultim pas")}"`:''}>${T(l)}</button>`).join("");
@@ -467,8 +471,8 @@ function renderSteps(){
 }
 function renderSummary(){
   const s = state.steps;
-  const timed = s.filter(x=>x.type!=="heat").reduce((a,b)=>a+b.minutes,0);
-  const heats = s.filter(x=>x.type==="heat");
+  const timed = s.filter(x=>"minutes" in x).reduce((a,b)=>a+b.minutes,0);
+  const heats = s.filter(x=>x.type==="heat"||x.type==="boost");
   $("#sumTime").textContent = fmtMin(timed);
   $("#sumText").textContent = !s.length ? T("Programul nu are pași.") :
     T(s.length===1?"{n} pas":"{n} pași",{n:s.length}) + (heats.length ? T(", plus încălzirea până la {list}",{list:heats.map(h=>h.temp+" °C").join(T(" și "))}) : "");
@@ -506,7 +510,8 @@ $("#steps").addEventListener("click", e=>{
 });
 function pick(old, type){ const keep = {...DEF[type]};
   if("power" in old) keep.power = old.power; if("temp" in old && "temp" in keep) keep.temp = old.temp;
-  if("minutes" in old && "minutes" in keep) keep.minutes = old.minutes; return keep; }
+  if("minutes" in old && "minutes" in keep) keep.minutes = old.minutes;
+  if("max_minutes" in old && "max_minutes" in keep) keep.max_minutes = old.max_minutes; return keep; }
 document.querySelectorAll(".add button").forEach(b=>b.addEventListener("click", ()=>{
   state.steps.push({...DEF[b.dataset.add]}); renderSteps();
   $("#steps").lastElementChild?.scrollIntoView({behavior:"smooth",block:"nearest"});
@@ -566,7 +571,7 @@ async function loadLibrary(){
   window._lib = list;
 }
 function describe(steps){
-  return steps.map(s=> s.type==="heat" ? T("până la {t} °C",{t:s.temp}) : s.type==="fire" ? T("treapta {p}, {m}",{p:s.power,m:fmtMin(s.minutes)}) : T("ține {t} °C, {m}",{t:s.temp,m:fmtMin(s.minutes)})).join(T(", apoi "));
+  return steps.map(s=> s.type==="heat" ? T("până la {t} °C",{t:s.temp}) : s.type==="boost" ? T("treapta {p} până la {t} °C",{p:s.power,t:s.temp}) : s.type==="fire" ? T("treapta {p}, {m}",{p:s.power,m:fmtMin(s.minutes)}) : T("ține {t} °C, {m}",{t:s.temp,m:fmtMin(s.minutes)})).join(T(", apoi "));
 }
 $("#lib").addEventListener("click", async e=>{
   const card = e.target.closest(".card"); if(!card) return; const p = window._lib.find(x=>x.id===card.dataset.id);

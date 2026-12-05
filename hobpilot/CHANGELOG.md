@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.2
+- New step "Power to temperature": cooks at the chosen power until the sensor reaches the target temperature.
+  It is written to the hob as a fixed-power step; HobPilot watches the temperature and sends "next step"
+  (or stops the hob if it is the last step). If HobPilot is not running, the hob moves on after the maximum time.
+- "Heat to a temperature": the description now says the hob may ignore the chosen power.
+- The end-of-program check reads the hob every 1–3 s.
+- When the hob does not answer (Xiaomi Miot returns nothing), the "Hob now" tab says so and the log shows the raw reply,
+  instead of showing empty values without an explanation.
+- The connection to Home Assistant is closed cleanly when the app stops (no more "Unclosed client session" in the log).
+
 ## 1.0.1
 - "Support HobPilot" button in the top bar (opens revolut.me/dimitrie_h), translated into all 44 languages.
 - Screenshots and a donation button on the app page and in the documentation.

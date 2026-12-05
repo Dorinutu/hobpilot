@@ -7,7 +7,7 @@ written straight into the hob's own menu memory. Unofficial, not affiliated with
 
 [![Support HobPilot: donate by card, Apple Pay or Revolut](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/donate.png)](https://revolut.me/dimitrie_h)
 
-- Build programs with up to 12 steps: heat to a temperature, fixed power, hold temperature.
+- Build programs with up to 12 steps: heat to a temperature, fixed power to a temperature, fixed power for a time, hold temperature.
 - Write them into the hob's menu (positions 2–8) and start them from the hob's button.
 - Live temperature, chart, hob memory, pause/resume/next step/stop, safety stop.
 - 44 languages, following your Home Assistant language automatically.

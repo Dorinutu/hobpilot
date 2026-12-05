@@ -159,6 +159,7 @@ class HA:
 ha = HA()
 _cache = {"t": 0, "data": None}
 _history = []   # (timestamp, temperatură)
+_empty_log = {"t": 0}
 
 
 async def read_device():
@@ -180,6 +181,14 @@ async def read_device():
                                  {"entity_id": dev, "mapping": mapping, "throw": False}) or {}
     except Exception as e:
         err = str(e) or repr(e)
+    known = {k: v for k, v in props.items() if k in mapping and v is not None}
+    if not err and not known:
+        # Xiaomi Miot întoarce un răspuns gol (fără eroare) când nu ajunge la plită
+        err = tr("Plita nu a răspuns. Verifică în Home Assistant dacă {entity} e disponibilă și dacă plita e în priză.",
+                 entity=dev)
+        if time.time() - _empty_log["t"] > 300:
+            _empty_log["t"] = time.time()
+            log(f"hob did not answer: get_properties returned {json.dumps(props)[:300]}")
     if isinstance(props.get("temp"), (int, float)):   # citit direct de la plită, fără întârziere
         return props, float(props["temp"]), err
     if not opt.get("temperature_entity"):
@@ -422,12 +431,21 @@ async def api_ha_language(request):
     return web.json_response({"language": _ha_lang["v"]})
 
 
+PHASE_BASE = 0   # proprietatea `phase` (siid 3, piid 2) numără pașii de la 0 în timpul gătitului
+
+
 async def finish_guard_loop(app):
-    """Siguranță: un program scris aici care se termină cu „până la temperatură” trebuie să se oprească
-    când temperatura e atinsă. Dacă plita continuă să încălzească, trimit oprirea gătitului."""
-    hits = 0
+    """Supraveghează programele scrise de HobPilot cât timp plita gătește.
+
+    1. Pasul „boost” (putere fixă până la o temperatură): când senzorul atinge temperatura, trimit
+       „pasul următor”; dacă e ultimul pas, opresc gătitul. Plita are timpul maxim ca rezervă.
+    2. Siguranță: un program care se termină cu „până la temperatură” trebuie să se oprească când
+       temperatura e atinsă. Dacă plita continuă să încălzească, trimit oprirea gătitului.
+    Fiecare decizie cere două citiri consecutive, ca să nu reacționez la o valoare izolată.
+    """
+    hits, key, done = 0, None, set()
     while True:
-        await asyncio.sleep(max(2, refresh_seconds()))
+        await asyncio.sleep(max(1, min(refresh_seconds(), 3)))
         try:
             meta = jload("meta.json", {})
             opt = load_options()
@@ -439,20 +457,39 @@ async def finish_guard_loop(app):
                 "throw": False}) or {}
             m = prof.decode_menu(props.get("menu") or "")
             steps = meta.get(str(m["menu_id"])) if m else None
-            if props.get("status") != 2 or not steps or steps[-1]["type"] != "heat":
-                hits = 0
+            temp, phase = props.get("temp"), props.get("phase")
+            if props.get("status") != 2 or not steps or not isinstance(temp, (int, float)):
+                hits, key = 0, None
+                if props.get("status") != 2:
+                    done.clear()       # programul s-a terminat sau e în pauză: o nouă pornire începe curat
                 continue
-            only_heat = all(x["type"] == "heat" for x in steps)
-            last_reached = isinstance(props.get("temp"), (int, float)) and props["temp"] >= steps[-1]["temp"]
-            phase_ok = only_heat or (isinstance(props.get("phase"), int) and props["phase"] >= len(steps) - 1)
-            hits = hits + 1 if (last_reached and phase_ok) else 0
+            idx = phase - PHASE_BASE if isinstance(phase, int) else None
+            cur = steps[idx] if idx is not None and 0 <= idx < len(steps) else None
+            action, why = None, ""
+            if cur and cur["type"] == "boost" and temp >= cur["temp"]:
+                last = idx == len(steps) - 1
+                action = "cancel" if last else "next"
+                why = f"step {idx + 1} '{m['name']}' reached {temp} °C (target {cur['temp']} °C)"
+            elif steps[-1]["type"] == "heat" and temp >= steps[-1]["temp"]:
+                only_heat = all(x["type"] == "heat" for x in steps)
+                if only_heat or (idx is not None and idx >= len(steps) - 1):
+                    action = "cancel"
+                    why = f"safety stop: '{m['name']}' reached {temp} °C (target {steps[-1]['temp']} °C, phase {phase})"
+            k = (m["menu_id"], phase, action)
+            if not action or k in done:
+                hits, key = 0, None
+                continue
+            hits = hits + 1 if key == k else 1
+            key = k
             if hits >= 2:      # confirmat la două citiri consecutive
-                log(f"safety stop: '{m['name']}' reached {props['temp']} °C "
-                    f"(target {steps[-1]['temp']} °C, phase {props.get('phase')})")
+                log(why + (" -> next step" if action == "next" else " -> stop"))
                 await ha.service("xiaomi_miot", "call_action", {"entity_id": opt["device_entity"], "siid": 3,
-                    "aiid": 4, "params": [INFORMATION, f"uid_{opt['xiaomi_user_id']}"], "throw": False})
-                hits = 0
-                await asyncio.sleep(20)
+                    "aiid": 8 if action == "next" else 4,
+                    "params": [INFORMATION, f"uid_{opt['xiaomi_user_id']}"], "throw": False})
+                done.add(k)    # aceeași comandă nu se repetă pentru același pas
+                hits, key = 0, None
+                _cache["data"] = None
+                await asyncio.sleep(5 if action == "next" else 20)
         except Exception as e:
             log(f"end-of-program check failed: {e}")
 
@@ -495,9 +532,16 @@ async def on_startup(app):
         f"languages={len(LANGS)}")
 
 
+async def on_cleanup(app):
+    app["guard_task"].cancel()
+    if ha.session:
+        await ha.session.close()
+
+
 def make_app():
     app = web.Application(middlewares=[errors])
     app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
     app.router.add_get("/", index)
     app.router.add_get("/api/config", api_config)
     app.router.add_get("/api/state", api_state)
