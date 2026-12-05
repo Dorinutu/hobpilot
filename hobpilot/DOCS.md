@@ -94,6 +94,11 @@ temperature_entity: ""
   ![Library](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/library.png)
 
 - **Hob now**: live temperature, the hob's memory, pause/resume/next step/stop, and how often the hob is read (1–30 s).
+  - **Actual power** is the level the hob really applies (0–99, the `fire-gears` property); **Set power** is the level asked for.
+    The hob does not report power in watts.
+  - **Charts**: temperature and power over the last 10 min to 3 h, with step changes marked. Hover (or use the arrow keys)
+    to read every value at a moment; **Table of values** and **Export CSV** give the same data as numbers.
+  - **Raw data from the hob**: undocumented values saved while cooking, for analysis (for example of the coil mode).
 
   ![Hob now, while cooking](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/hob-now.png)
 

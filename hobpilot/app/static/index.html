@@ -168,11 +168,43 @@ input[type=range]::-moz-range-thumb{width:18px;height:18px;border-radius:50%;bac
 .reading .temp-big{font-size:120px;font-weight:800;line-height:.9;margin:0;font-stretch:70%}
 .reading .temp-big small{font-size:40px;font-weight:600;color:var(--glass-muted);margin-left:6px}
 .reading .state{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:18px;font-weight:600}
-.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--glass-line);border-radius:var(--r-m);overflow:hidden;margin-top:22px}
+.facts{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--glass-line);border-radius:var(--r-m);overflow:hidden;margin-top:22px}
 .facts div{background:var(--glass);padding:12px 14px}
 .facts dt{font-size:13px;color:var(--glass-muted)}
 .facts dd{margin:2px 0 0;font-size:26px;font-weight:700}
-canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
+/* grafice: temperatura și puterea, pe axa de timp comună */
+.viz{margin-top:22px;--c-temp:#e76624;--c-power:#338ced;--c-ref:var(--glass-muted)}
+.viz-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.viz-bar .seg{background:rgba(255,255,255,.06)}
+.viz-bar .seg button{color:var(--glass-muted)}
+.viz-bar .seg button[aria-pressed="true"]{background:var(--glass-line);color:var(--glass-ink);box-shadow:none}
+.viz-bar .sbtn{border-color:var(--glass-line);color:var(--glass-ink);margin-left:auto}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0 4px}
+.stats div{font-size:12px;color:var(--glass-muted)}
+.stats b{display:block;font-size:18px;color:var(--glass-ink);font-weight:700}
+.chart-box{position:relative;margin-top:12px}
+.chart-head{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:12px;color:var(--glass-muted);margin-bottom:4px}
+.chart-head h3{margin:0;font-size:13px;color:var(--glass-ink);font-weight:600;margin-right:4px}
+.key{display:inline-flex;align-items:center;gap:6px;color:var(--glass-muted)}
+.key i{display:inline-block;width:16px;height:0;border-top:2px solid var(--k)}
+.key i.dash{border-top-style:dashed}
+canvas.chart{width:100%;height:190px;display:block;touch-action:none;border-radius:6px}
+canvas.chart.power{height:110px}
+canvas.chart:focus-visible{outline:2px solid var(--glass-ink);outline-offset:2px}
+.tip{position:absolute;z-index:5;pointer-events:none;background:#000c;border:1px solid var(--glass-line);border-radius:8px;
+  padding:8px 10px;font-size:12px;color:var(--glass-muted);min-width:150px;white-space:nowrap}
+.tip .h{color:var(--glass-ink);font-weight:600;margin-bottom:4px}
+.tip .r{display:flex;align-items:center;gap:8px}
+.tip .r b{color:var(--glass-ink);font-size:13px;min-width:44px}
+.tip .r i{display:inline-block;width:12px;border-top:2px solid currentColor}
+.tip .r i.dash{border-top-style:dashed}
+.viz details{margin-top:12px;font-size:13px;color:var(--glass-muted)}
+.viz summary{cursor:pointer}
+.tbl-wrap{max-height:260px;overflow:auto;margin-top:8px;border:1px solid var(--glass-line);border-radius:8px}
+.tbl-wrap table{border-collapse:collapse;width:100%;font-size:12px}
+.tbl-wrap th,.tbl-wrap td{padding:5px 8px;text-align:right;border-bottom:1px solid var(--glass-line);white-space:nowrap}
+.tbl-wrap th{position:sticky;top:0;background:var(--glass);color:var(--glass-ink);font-weight:600}
+.diag code{display:block;word-break:break-all;margin-top:6px;font-size:11px;color:var(--glass-ink);opacity:.85}
 .ctrls{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
 .ctrls .sbtn{border-color:var(--glass-line);color:var(--glass-ink);padding:10px 14px}
 .ctrls .sbtn.danger{color:#FF8A80}
@@ -212,6 +244,7 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
   .editor,.dash{grid-template-columns:1fr}
   .glass{position:static}
   .facts{grid-template-columns:repeat(2,1fr)}
+  .stats{grid-template-columns:repeat(2,1fr)}
 }
 @media (max-width:560px){
   .top{flex-wrap:wrap;padding:12px 16px;gap:10px}
@@ -287,12 +320,37 @@ canvas.chart{width:100%;height:180px;display:block;margin-top:20px}
       <p class="temp-big num"><span id="dTemp">–</span><small>°C</small></p>
       <div class="state"><span class="dot" id="dDot"></span><span id="dState">–</span></div>
       <dl class="facts">
-        <div><dt>Treaptă</dt><dd class="num" id="dHeat">–</dd></div>
-        <div><dt>Timp rămas</dt><dd class="num" id="dLeft">–</dd></div>
+        <div><dt>Putere reală</dt><dd class="num" id="dFire">–</dd></div>
+        <div><dt>Putere setată</dt><dd class="num" id="dHeat">–</dd></div>
+        <div><dt>Temperatura țintă</dt><dd class="num" id="dTarget">–</dd></div>
         <div><dt>Pasul</dt><dd class="num" id="dPhase">–</dd></div>
+        <div><dt>Timp rămas</dt><dd class="num" id="dLeft">–</dd></div>
         <div><dt>A gătit</dt><dd class="num" id="dWork">–</dd></div>
       </dl>
-      <canvas class="chart" id="chart" aria-label="Temperatura în ultimele 30 de minute"></canvas>
+      <div class="viz" id="viz">
+        <div class="viz-bar">
+          <div class="seg" role="group" aria-label="Intervalul graficelor" id="rangeSeg"></div>
+          <button class="sbtn" id="csvBtn" type="button">Exportă CSV</button>
+        </div>
+        <div class="stats" id="stats"></div>
+        <div class="chart-box" id="chartBox">
+          <div class="chart-head"><h3>Temperatura</h3>
+            <span class="key" style="--k:var(--c-temp)"><i></i><span class="kl">Temperatura</span></span>
+            <span class="key" style="--k:var(--c-ref)"><i class="dash"></i><span class="kl">Temperatura țintă</span></span></div>
+          <canvas class="chart" id="chartTemp" tabindex="0" role="img" aria-label="Graficul temperaturii"></canvas>
+          <div class="chart-head" style="margin-top:10px"><h3>Putere (treapta 0–99)</h3>
+            <span class="key" style="--k:var(--c-power)"><i></i><span class="kl">Putere reală</span></span>
+            <span class="key" style="--k:var(--c-ref)"><i class="dash"></i><span class="kl">Putere setată</span></span></div>
+          <canvas class="chart power" id="chartPower" tabindex="0" role="img" aria-label="Graficul puterii"></canvas>
+          <div class="tip" id="tip" hidden></div>
+        </div>
+        <details id="tblDetails"><summary>Tabel cu valori</summary><div class="tbl-wrap" id="tbl"></div></details>
+        <details class="diag" id="diagDetails"><summary>Date brute de la plită</summary>
+          <p>Specificația plitei nu descrie modul bobinelor. HobPilot salvează în timpul gătitului două valori nedocumentate (runstatus și cookingdatatab) de fiecare dată când se schimbă, ca să le putem analiza.</p>
+          <div id="diagOut"></div>
+          <button class="sbtn" id="diagBtn" type="button" style="margin-top:8px;border-color:var(--glass-line);color:var(--glass-ink)">Descarcă datele brute</button>
+        </details>
+      </div>
       <div class="ctrls">
         <button class="sbtn" data-cmd="pause">Pauză</button>
         <button class="sbtn" data-cmd="resume">Reia</button>
@@ -606,11 +664,15 @@ async function poll(){
     $("#dTemp").textContent = device.temperature!=null ? Math.round(device.temperature) : "–";
     $("#dState").textContent = statusText(device.status) + (device.menu?.name && cooking ? `: ${device.menu.name}` : "");
     $("#dHeat").textContent = device.heat ?? "–";
+    $("#dFire").textContent = device.fire_gears ?? "–";
+    $("#dTarget").textContent = cooking && device.target_temp ? `${device.target_temp} °C` : "–";
     $("#dLeft").textContent = device.left!=null ? fmtMin(device.left) : "–";
-    $("#dPhase").textContent = cooking && device.phase!=null ? device.phase : "–";
+    $("#dPhase").textContent = cooking && device.phase!=null ? stepNo(device.phase) + (device.step_time!=null ? ` · ${fmtSec(device.step_time)}` : "") : "–";
     $("#dWork").textContent = device.working!=null ? fmtMin(device.working) : "–";
-    $("#devErr").hidden = !device.error; $("#devErr").textContent = device.error ? T("Nu pot citi plita: {e}",{e:device.error}) : "";
-    renderMem(); renderSlotPick(); drawChart(device.history||[]);
+    const ec = device.error_code, ecText = ec===2 ? T("Nu e niciun vas pe plită.") : ec ? T("Plita raportează eroarea {n}.",{n:ec}) : "";
+    $("#devErr").hidden = !device.error && !ecText;
+    $("#devErr").textContent = device.error ? T("Nu pot citi plita: {e}",{e:device.error}) : ecText;
+    renderMem(); renderSlotPick(); await loadHistory(); drawCharts();
   }catch(e){ $("#liveState").textContent = T("Fără legătură"); }
 }
 function renderMem(){
@@ -634,20 +696,222 @@ document.querySelectorAll("[data-cmd]").forEach(b=>b.addEventListener("click", a
   try{ await api("api/action",{method:"POST",body:{cmd:b.dataset.cmd}}); toast(T("{cmd}: comandă trimisă.",{cmd:b.textContent})); setTimeout(poll,1500); }
   catch(e){ toast(e.message,true); }
 }));
-function drawChart(hist){
-  const cv = $("#chart"); if(!cv || cv.offsetParent===null) return;
-  const dpr = devicePixelRatio||1, W = cv.clientWidth, H = cv.clientHeight;
-  cv.width = W*dpr; cv.height = H*dpr; const g = cv.getContext("2d"); g.scale(dpr,dpr); g.clearRect(0,0,W,H);
-  const now = Date.now()/1000, t0 = now-1800, lo = 0, hi = Math.max(120, ...hist.map(h=>h[1]+10));
-  const X = t => (t-t0)/1800*W, Y = v => H-18-(v-lo)/(hi-lo)*(H-28);
-  g.font = "11px Archivo, sans-serif"; g.fillStyle = "rgba(255,255,255,.45)"; g.strokeStyle = "rgba(255,255,255,.08)";
-  for(const v of [25,50,75,100]){ g.beginPath(); g.moveTo(0,Y(v)); g.lineTo(W,Y(v)); g.stroke(); g.fillText(v+" °C",4,Y(v)-3); }
-  g.fillText(T("acum 30 min"),4,H-3); g.textAlign="right"; g.fillText(T("acum"),W-4,H-3);
-  if(hist.length<2) return;
-  const grad = g.createLinearGradient(0,Y(30),0,Y(110)); grad.addColorStop(0,"#8FA9C2"); grad.addColorStop(.6,"#E5482B"); grad.addColorStop(1,"#FFAE3D");
-  g.strokeStyle = grad; g.lineWidth = 2.5; g.lineJoin="round"; g.beginPath();
-  hist.forEach(([t,v],i)=> i ? g.lineTo(X(t),Y(v)) : g.moveTo(X(t),Y(v))); g.stroke();
+/* ---------- grafice: temperatura și puterea (aceeași axă de timp, axe Y separate) ---------- */
+const H_COLS = {t:0, temp:1, target:2, fire:3, heat:4, phase:5, status:6};
+let hist = [], histT = 0, rangeSec = +(localStorage.getItem("hp_range")||1800), cursorT = null;
+const RANGES = [[600,"10 min"],[1800,"30 min"],[3600,"1 h"],[10800,"3 h"]];
+const fmtSec = v => `${Math.floor(v/60)}:${String(v%60).padStart(2,"0")}`;
+const hhmm = (t, sec) => new Date(t*1000).toLocaleTimeString(LANG, sec ? {hour:"2-digit",minute:"2-digit",second:"2-digit"} : {hour:"2-digit",minute:"2-digit"});
+const cookingSt = st => [2,9,10,12].includes(st);
+const stepNo = ph => ph - (cfg.phase_base ?? 1) + 1;   // numărul pasului, ca în editor (primul = 1)
+async function loadHistory(){
+  try{ const r = await api(`api/history?since=${histT}`);
+    if(r.rows?.length){ hist = hist.concat(r.rows); histT = hist.at(-1)[0];
+      const cut = Date.now()/1000 - 10800; while(hist.length && hist[0][0] < cut) hist.shift(); } }
+  catch(e){}
 }
+function renderRange(){
+  $("#rangeSeg").innerHTML = RANGES.map(([s,l])=>`<button type="button" data-r="${s}" aria-pressed="${s===rangeSec}">${l}</button>`).join("");
+}
+$("#rangeSeg").addEventListener("click", e=>{ const b = e.target.closest("[data-r]"); if(!b) return;
+  rangeSec = +b.dataset.r; localStorage.setItem("hp_range", rangeSec); cursorT = null; renderRange(); drawCharts(); });
+function view(){
+  const t1 = Date.now()/1000, t0 = t1 - rangeSec;
+  return {t0, t1, rows: hist.filter(r=>r[0] >= t0)};
+}
+function setupCanvas(cv){
+  const dpr = devicePixelRatio||1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = Math.round(W*dpr); cv.height = Math.round(H*dpr);
+  const g = cv.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,W,H);
+  g.font = "11px Archivo, sans-serif"; return {g, W, H};
+}
+const PAD = {l:34, r:8, t:8, b:18};
+function css(v){ return getComputedStyle($("#viz")).getPropertyValue(v).trim(); }
+// o linie care se rupe unde lipsesc date (pauză > 30 s sau valoare goală)
+function pathLine(g, rows, col, X, Y, step){
+  let open = false, prevT = null, prevY = null;
+  g.beginPath();
+  for(const r of rows){
+    const v = r[col];
+    if(v==null || (prevT!=null && r[0]-prevT > 30)){ open = false; }
+    if(v!=null){
+      const x = X(r[0]), y = Y(v);
+      if(!open){ g.moveTo(x,y); open = true; }
+      else { if(step) g.lineTo(x, prevY); g.lineTo(x,y); }
+      prevY = y;
+    }
+    prevT = r[0];
+  }
+}
+function segments(rows, col){
+  const out = []; let cur = [], prevT = null;
+  for(const r of rows){
+    if(r[col]==null || (prevT!=null && r[0]-prevT > 30)){ if(cur.length) out.push(cur); cur = []; }
+    if(r[col]!=null) cur.push(r);
+    prevT = r[0];
+  }
+  if(cur.length) out.push(cur);
+  return out;
+}
+function phaseMarks(rows){
+  const out = []; let prev = null;
+  for(const r of rows){ const ph = cookingSt(r[6]) ? r[5] : null;
+    if(ph!=null && ph!==prev) out.push([r[0], ph]); prev = ph; }
+  return out;
+}
+function drawAxes(g, W, H, t0, t1, ticks, Y, fmt){
+  const ink = css("--c-ref");
+  g.strokeStyle = "rgba(255,255,255,.07)"; g.fillStyle = ink; g.lineWidth = 1; g.textAlign = "right";
+  for(const v of ticks){ const y = Math.round(Y(v))+.5; g.beginPath(); g.moveTo(PAD.l,y); g.lineTo(W-PAD.r,y); g.stroke(); g.fillText(fmt(v), PAD.l-5, y+4); }
+  // etichete de timp: 4–6 repere rotunde
+  const stepS = [60,120,300,600,900,1800,3600].find(s => (t1-t0)/s <= 6) || 3600;
+  g.textAlign = "center";
+  for(let t = Math.ceil(t0/stepS)*stepS; t <= t1; t += stepS){
+    const x = PAD.l + (t-t0)/(t1-t0)*(W-PAD.l-PAD.r), lw = g.measureText(hhmm(t)).width/2;
+    if(x - lw >= PAD.l - 4 && x + lw <= W) g.fillText(hhmm(t), x, H-4); }
+}
+function drawCharts(){
+  const cvT = $("#chartTemp"), cvP = $("#chartPower"); if(!cvT || cvT.offsetParent===null) return;
+  const {t0, t1, rows} = view();
+  renderStats(rows); renderTable(rows);
+  const marks = phaseMarks(rows);
+  const cTemp = css("--c-temp"), cPow = css("--c-power"), cRef = css("--c-ref");
+  // temperatura
+  { const {g, W, H} = setupCanvas(cvT);
+    const vals = rows.flatMap(r=>[r[1], r[2]]).filter(v=>v!=null);
+    const hi = Math.max(60, Math.ceil((Math.max(...vals, 0)+10)/20)*20), lo = Math.max(0, Math.floor((Math.min(...vals, 20)-5)/20)*20);
+    const X = t => PAD.l + (t-t0)/(t1-t0)*(W-PAD.l-PAD.r), Y = v => H-PAD.b - (v-lo)/(hi-lo)*(H-PAD.t-PAD.b);
+    const ticks = []; const st = (hi-lo) > 120 ? 40 : 20; for(let v=lo; v<=hi; v+=st) ticks.push(v);
+    drawAxes(g, W, H, t0, t1, ticks, Y, v=>v+"°");
+    drawPhases(g, marks, X, H, true);
+    if(!rows.some(r=>r[1]!=null)){ g.fillStyle = cRef; g.textAlign = "center"; g.fillText(T("Nu sunt încă date în acest interval."), (PAD.l+W)/2, H/2); }
+    g.lineJoin = "round"; g.lineCap = "round";
+    g.strokeStyle = cRef; g.lineWidth = 1.5; g.setLineDash([4,4]);
+    pathLine(g, rows.map(r=>cookingSt(r[6]) ? r : [r[0],null,null]), 2, X, Y, true); g.stroke(); g.setLineDash([]);
+    g.strokeStyle = cTemp; g.lineWidth = 2; pathLine(g, rows, 1, X, Y, false); g.stroke();
+    drawCursor(g, X, H, rows, r=>[[r[1], Y, cTemp]]);
+  }
+  // puterea
+  { const {g, W, H} = setupCanvas(cvP);
+    const X = t => PAD.l + (t-t0)/(t1-t0)*(W-PAD.l-PAD.r), Y = v => H-PAD.b - v/99*(H-PAD.t-PAD.b);
+    drawAxes(g, W, H, t0, t1, [0,50,99], Y, v=>String(v));
+    drawPhases(g, marks, X, H, false);
+    g.lineJoin = "round";
+    // umplere sub treapta reală, pe fiecare bucată continuă de date
+    g.save(); g.globalAlpha = .22; g.fillStyle = cPow;
+    for(const seg of segments(rows, 3)){ g.beginPath(); g.moveTo(X(seg[0][0]), Y(0)); let py = null;
+      for(const r of seg){ const x = X(r[0]), y = Y(r[3]); if(py!=null) g.lineTo(x, py); g.lineTo(x, y); py = y; }
+      g.lineTo(X(seg.at(-1)[0]), Y(0)); g.closePath(); g.fill(); }
+    g.restore();
+    g.strokeStyle = cPow; g.lineWidth = 2; pathLine(g, rows, 3, X, Y, true); g.stroke();
+    g.strokeStyle = cRef; g.lineWidth = 1.5; g.setLineDash([4,4]); pathLine(g, rows, 4, X, Y, true); g.stroke(); g.setLineDash([]);
+    drawCursor(g, X, H, rows, r=>[[r[3], Y, cPow]]);
+  }
+  renderTip(rows);
+}
+function drawPhases(g, marks, X, H, label){
+  g.strokeStyle = "rgba(255,255,255,.22)"; g.fillStyle = css("--c-ref"); g.lineWidth = 1; g.setLineDash([2,3]); g.textAlign = "left";
+  for(const [t, ph] of marks){ const x = Math.round(X(t))+.5; g.beginPath(); g.moveTo(x, PAD.t); g.lineTo(x, H-PAD.b); g.stroke();
+    if(label) g.fillText(T("Pasul {n}",{n:stepNo(ph)}), x+3, PAD.t+9); }
+  g.setLineDash([]);
+}
+function nearest(rows, t){ let best = null; for(const r of rows){ if(best==null || Math.abs(r[0]-t) < Math.abs(best[0]-t)) best = r; } return best; }
+function drawCursor(g, X, H, rows, pts){
+  if(cursorT==null) return; const r = nearest(rows, cursorT); if(!r) return;
+  const x = Math.round(X(r[0]))+.5;
+  g.strokeStyle = "rgba(255,255,255,.55)"; g.lineWidth = 1; g.beginPath(); g.moveTo(x, PAD.t); g.lineTo(x, H-PAD.b); g.stroke();
+  for(const [v, Y, c] of pts(r)) if(v!=null){ g.beginPath(); g.arc(x, Y(v), 4.5, 0, 7); g.fillStyle = c; g.fill();
+    g.lineWidth = 2; g.strokeStyle = css("--glass") || "#1A1F24"; g.stroke(); }
+}
+function renderTip(rows){
+  const tip = $("#tip"); const r = cursorT!=null ? nearest(rows, cursorT) : null;
+  if(!r){ tip.hidden = true; return; }
+  tip.replaceChildren();
+  const h = document.createElement("div"); h.className = "h";
+  h.textContent = hhmm(r[0], true) + (cookingSt(r[6]) && r[5]!=null ? " · " + T("Pasul {n}",{n:stepNo(r[5])}) : ""); tip.append(h);
+  const row = (val, label, color, dash) => { const d = document.createElement("div"); d.className = "r";
+    const k = document.createElement("i"); if(dash) k.className = "dash"; k.style.color = color;
+    const b = document.createElement("b"); b.textContent = val; const s = document.createElement("span"); s.textContent = label;
+    d.append(k, b, s); tip.append(d); };
+  row(r[1]!=null ? `${Math.round(r[1])} °C` : "–", T("Temperatura"), css("--c-temp"));
+  row(cookingSt(r[6]) && r[2] ? `${r[2]} °C` : "–", T("Temperatura țintă"), css("--c-ref"), true);
+  row(r[3] ?? "–", T("Putere reală"), css("--c-power"));
+  row(r[4] ?? "–", T("Putere setată"), css("--c-ref"), true);
+  tip.hidden = false;
+  const box = $("#chartBox"), cv = $("#chartTemp"), {t0, t1} = view();
+  const x = PAD.l + (r[0]-t0)/(t1-t0)*(cv.clientWidth-PAD.l-PAD.r);
+  const left = x + 14 + tip.offsetWidth > box.clientWidth ? x - 14 - tip.offsetWidth : x + 14;
+  tip.style.left = Math.max(0, left) + "px"; tip.style.top = (cv.offsetTop + 24) + "px";
+}
+for(const id of ["#chartTemp","#chartPower"]){
+  const cv = $(id);
+  cv.addEventListener("pointermove", e=>{ const {t0, t1} = view(); const rc = cv.getBoundingClientRect();
+    const f = (e.clientX - rc.left - PAD.l) / (rc.width - PAD.l - PAD.r); cursorT = t0 + Math.max(0, Math.min(1, f))*(t1-t0); drawCharts(); });
+  cv.addEventListener("pointerleave", ()=>{ cursorT = null; drawCharts(); });
+  cv.addEventListener("blur", ()=>{ cursorT = null; drawCharts(); });
+  cv.addEventListener("keydown", e=>{ // tastatura: săgețile mută cursorul de la un punct la altul
+    if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key)) return; e.preventDefault();
+    const {rows} = view(); if(!rows.length) return;
+    let i = cursorT==null ? rows.length-1 : rows.indexOf(nearest(rows, cursorT));
+    i = e.key==="Home" ? 0 : e.key==="End" ? rows.length-1 : Math.max(0, Math.min(rows.length-1, i + (e.key==="ArrowLeft" ? -1 : 1)));
+    cursorT = rows[i][0]; drawCharts(); });
+}
+function renderStats(rows){
+  const temps = rows.map(r=>r[1]).filter(v=>v!=null);
+  const fires = rows.filter(r=>cookingSt(r[6]) && r[3]!=null).map(r=>r[3]);
+  // viteza: panta (regresie liniară) pe ultimele 90 s, în °C/min
+  const last = rows.filter(r=>r[1]!=null), now = last.at(-1);
+  const win = now ? last.filter(r=>r[0] >= now[0]-90) : [];
+  let rate = null;
+  if(win.length >= 5 && now[0]-win[0][0] >= 45){
+    const n = win.length, mx = win.reduce((a,r)=>a+r[0],0)/n, my = win.reduce((a,r)=>a+r[1],0)/n;
+    const sxy = win.reduce((a,r)=>a+(r[0]-mx)*(r[1]-my),0), sxx = win.reduce((a,r)=>a+(r[0]-mx)**2,0);
+    rate = sxx ? sxy/sxx*60 : null; }
+  const cell = (label, val) => `<div>${esc(label)}<b class="num">${esc(val)}</b></div>`;
+  $("#stats").innerHTML =
+    cell(T("Minim"), temps.length ? `${Math.round(Math.min(...temps))} °C` : "–") +
+    cell(T("Maxim"), temps.length ? `${Math.round(Math.max(...temps))} °C` : "–") +
+    cell(T("Viteză acum"), rate!=null ? `${rate>0?"+":""}${rate.toFixed(1)} °C/min` : "–") +
+    cell(T("Putere reală medie"), fires.length ? String(Math.round(fires.reduce((a,b)=>a+b,0)/fires.length)) : "–");
+}
+function renderTable(rows){
+  if(!$("#tblDetails").open) return;
+  // un rând la fiecare 15 s (cel mai nou primul), ca tabelul să rămână lizibil
+  const pick = []; let lastT = Infinity;
+  for(let i = rows.length-1; i >= 0; i--){ if(lastT - rows[i][0] >= 15){ pick.push(rows[i]); lastT = rows[i][0]; } }
+  const tb = document.createElement("table");
+  const head = tb.createTHead().insertRow();
+  for(const h of [T("Ora"), T("Temperatura"), T("Temperatura țintă"), T("Putere reală"), T("Putere setată"), T("Pasul")]){
+    const th = document.createElement("th"); th.textContent = h; head.append(th); }
+  const body = tb.createTBody();
+  for(const r of pick){ const tr = body.insertRow(); const c = cookingSt(r[6]);
+    for(const v of [hhmm(r[0], true), r[1]!=null ? Math.round(r[1])+" °C" : "–", c && r[2] ? r[2]+" °C" : "–", r[3] ?? "–", r[4] ?? "–", c && r[5]!=null ? stepNo(r[5]) : "–"])
+      tr.insertCell().textContent = v; }
+  $("#tbl").replaceChildren(tb);
+}
+$("#tblDetails").addEventListener("toggle", drawCharts);
+$("#csvBtn").addEventListener("click", ()=>{
+  const {rows} = view();
+  const lines = [["time","temperature_c","target_c","power_real","power_set","step","status"].join(",")]
+    .concat(rows.map(r=>[new Date(r[0]*1000).toISOString(), r[1]??"", r[2]??"", r[3]??"", r[4]??"", r[5]??"", r[6]??""].join(",")));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([lines.join("\n")],{type:"text/csv"}));
+  a.download = `hobpilot-${new Date().toISOString().slice(0,16).replace(/[:T]/g,"-")}.csv`; a.click(); URL.revokeObjectURL(a.href);
+});
+async function loadDiag(){
+  try{ const d = await api("api/diag"); const out = $("#diagOut"); out.replaceChildren();
+    const p = document.createElement("p");
+    p.textContent = d.changes?.length ? T("Schimbări salvate: {n}. Ultima: {time}.",{n:d.changes.length, time:hhmm(d.changes.at(-1).t, true)}) : T("Încă nu am date. Pornește un program pe plită.");
+    out.append(p);
+    const last = d.changes?.at(-1);
+    if(last) for(const [k,v] of Object.entries(last.values||{})){ const c = document.createElement("code"); c.textContent = `${k}: ${v ?? "–"}`; out.append(c); }
+    window._diag = d; }
+  catch(e){}
+}
+$("#diagDetails").addEventListener("toggle", ()=>{ if($("#diagDetails").open) loadDiag(); });
+$("#diagBtn").addEventListener("click", async ()=>{ await loadDiag();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(window._diag||{}, null, 1)],{type:"application/json"}));
+  a.download = "hobpilot-raw-data.json"; a.click(); URL.revokeObjectURL(a.href); });
+addEventListener("resize", ()=>drawCharts());
 
 let refreshMs = 4000, pollTimer = null;
 function startPolling(){ clearInterval(pollTimer); pollTimer = setInterval(()=>{ if(!document.hidden) poll(); }, refreshMs); }
@@ -697,7 +961,7 @@ $("#notifyTest").addEventListener("click", async ()=>{
 
 function rerenderAll(){
   if(state.preset){ state.name = T(state.preset.name); $("#pname").value = state.name; }
-  renderPresets(); renderSteps(); renderSlotPick(); renderNotify(); $("#btnWrite").textContent = writeLabel();
+  renderPresets(); renderSteps(); renderSlotPick(); renderNotify(); renderRange(); $("#btnWrite").textContent = writeLabel();
   if(device){ $("#liveState").textContent = statusText(device.status); renderMem(); poll(); }
   if(!$("#view-library").hidden) loadLibrary();
 }
@@ -725,6 +989,7 @@ document.querySelectorAll(".tab").forEach(t=>t.addEventListener("click",()=>show
   await setLang(LANG_PREF || await detectHaLang());
   refreshMs = (st.refresh_seconds||4)*1000; renderRefresh(st.refresh_seconds||4, st.refresh_choices||[1,2,3,5,10,30]);
   notifyCfg = {...notifyCfg, ...(st.notify||{})}; loadNotifyTargets();
+  if(!RANGES.some(([s])=>s===rangeSec)) rangeSec = 1800; renderRange();
   try{ cfg = await api("api/config"); if(!cfg.has_user_id) toast(T("Completează xiaomi_user_id în configurația aplicației HobPilot."), true);}catch(e){}
   renderPresets();
   loadProgram({name:T(PRESETS[0].name), steps:structuredClone(PRESETS[0].steps), preset:PRESETS[0]});

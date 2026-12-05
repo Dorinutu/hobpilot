@@ -29,8 +29,8 @@
   - **Hold temperature**: the hob regulates power to keep a temperature (last step only).
 - **Write them into the hob's menu** (positions 2–8). You start them with the hob's physical button,
   because the hob does not allow remote start.
-- **Watch the hob live**: temperature with a 30-minute chart, the program running, the hob's memory,
-  and pause/resume/next step/stop.
+- **Watch the hob live**: temperature and actual power charts (up to 3 hours, with step changes, hover readout,
+  table and CSV export), the program running, the hob's memory, and pause/resume/next step/stop.
 - **Notifications** (for example Telegram, through any Home Assistant `notify` entity) when the hob moves to
   the next step and when the program ends.
 - **Safety check**: stops a program that should have ended after reaching its target temperature.

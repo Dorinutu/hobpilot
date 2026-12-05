@@ -158,7 +158,35 @@ class HA:
 
 ha = HA()
 _cache = {"t": 0, "data": None}
-_history = []   # (timestamp, temperatură)
+HISTORY_SECONDS = 3 * 3600
+_history = []   # rânduri [t, temp, țintă, putere reală, putere setată, pas, stare] înregistrate de bucla de fundal
+_diag = {"last": None}   # ultimele valori brute nedocumentate (runstatus, cookingdatatab)
+
+
+def history_add(props, temp):
+    now = int(time.time())
+    row = [now, temp, props.get("target_temp"), props.get("fire_gears"), props.get("heat"),
+           props.get("phase"), props.get("status")]
+    if _history and _history[-1][0] == now:
+        _history[-1] = row
+    else:
+        _history.append(row)
+    cutoff = now - HISTORY_SECONDS
+    while _history and _history[0][0] < cutoff:
+        _history.pop(0)
+
+
+def history_save():
+    try:
+        jsave("history.json", _history)
+    except Exception as e:
+        log(f"cannot save the history: {e}")
+
+
+def history_load():
+    rows = jload("history.json", [])
+    cutoff = time.time() - HISTORY_SECONDS
+    _history.extend(r for r in rows if isinstance(r, list) and len(r) == 7 and r[0] >= cutoff)
 _empty_log = {"t": 0}
 
 
@@ -174,6 +202,8 @@ async def read_device():
         "fire_gears": {"siid": 3, "piid": 9}, "custom_details": {"siid": 3, "piid": 12},
         "recipe_type": {"siid": 3, "piid": 14},
         "temp": {"siid": 3, "piid": 7}, "target_temp": {"siid": 3, "piid": 8},
+        "step_time": {"siid": 3, "piid": 10}, "step_total": {"siid": 3, "piid": 39},
+        "error_code": {"siid": 3, "piid": 13},
     }
     props, temp, err = {}, None, None
     try:
@@ -259,11 +289,6 @@ async def api_state(request):
     now = time.time()
     if _cache["data"] is None or now - _cache["t"] > max(0.8, refresh_seconds() - 0.5):
         props, temp, err = await read_device()
-        if temp is not None:
-            _history.append((round(now), temp))
-            cutoff = now - 30 * 60
-            while _history and _history[0][0] < cutoff:
-                _history.pop(0)
         st = props.get("status")
         menu = prof.decode_menu(props.get("menu") or "") if props.get("menu") else None
         if menu and 1 <= menu["slot"] <= 8 and menu["name"]:
@@ -278,12 +303,28 @@ async def api_state(request):
             "on": props.get("on"), "fault": props.get("fault"),
             "left": props.get("left"), "working": props.get("working"),
             "heat": props.get("heat"), "target_temp": props.get("target_temp"), "phase": props.get("phase"), "fire_gears": props.get("fire_gears"),
+            "step_time": props.get("step_time"), "step_total": props.get("step_total"), "error_code": props.get("error_code"),
             "menu": menu,
             "slots": slot_names(prof.decode_slots(props.get("custom_details") or "")),
             "error": err,
         }
         _cache["t"] = now
-    return web.json_response({**_cache["data"], "history": _history[-1800:]})
+    return web.json_response({**_cache["data"], "history_t": _history[-1][0] if _history else None})
+
+
+async def api_history(request):
+    """Istoricul înregistrat în fundal (până la 3 ore). `since` = doar rândurile mai noi decât acest moment."""
+    try:
+        since = float(request.query.get("since", 0))
+    except ValueError:
+        since = 0
+    return web.json_response({"rows": [r for r in _history if r[0] > since],
+                              "columns": ["t", "temp", "target", "fire", "heat", "phase", "status"]})
+
+
+async def api_diag(request):
+    """Valorile brute nedocumentate (runstatus, cookingdatatab), salvate la fiecare schimbare în timpul gătitului."""
+    return web.json_response({"last": _diag["last"], "changes": jload("diag.json", [])})
 
 
 async def api_programs(request):
@@ -528,7 +569,35 @@ async def api_ha_language(request):
     return web.json_response({"language": await ha_language()})
 
 
-PHASE_BASE = 0   # proprietatea `phase` (siid 3, piid 2) numără pașii de la 0 în timpul gătitului
+# proprietatea `phase` (siid 3, piid 2): după specificația MIoT a plitei, 0 = nu gătește, deci primul pas e 1.
+# (1.0.2 presupunea 0; de confirmat pe plită.)
+PHASE_BASE = 1
+LOOP_MAPPING = {
+    "menu": {"siid": 3, "piid": 1}, "status": {"siid": 2, "piid": 1}, "temp": {"siid": 3, "piid": 7},
+    "phase": {"siid": 3, "piid": 2}, "target_temp": {"siid": 3, "piid": 8},
+    "fire_gears": {"siid": 3, "piid": 9},     # treapta de foc folosită acum (0–99), după specificația MIoT
+    "heat": {"siid": 2, "piid": 7},           # treapta setată (heat-level, 0–99)
+}
+DIAG_MAPPING = {"runstatus": {"siid": 3, "piid": 32}, "cookingdatatab": {"siid": 3, "piid": 29}}
+
+
+async def diag_capture(entity, props):
+    """Salvează valorile nedocumentate runstatus / cookingdatatab când se schimbă, cu contextul citirii.
+    Specificația nu descrie modul bobinelor; aceste date ne pot ajuta să-l aflăm."""
+    try:
+        raw = await ha.service("xiaomi_miot", "get_properties", {"entity_id": entity,
+                               "mapping": DIAG_MAPPING, "throw": False}) or {}
+    except Exception as e:
+        log(f"raw data read failed: {e}")
+        return
+    vals = {k: raw.get(k) for k in DIAG_MAPPING}
+    if _diag["last"] and _diag["last"]["values"] == vals:
+        return
+    entry = {"t": int(time.time()), "values": vals,
+             **{k: props.get(k) for k in ("phase", "temp", "fire_gears", "heat", "target_temp")}}
+    _diag["last"] = entry
+    changes = (jload("diag.json", []) + [entry])[-300:]
+    jsave("diag.json", changes)
 
 
 async def finish_guard_loop(app):
@@ -543,22 +612,29 @@ async def finish_guard_loop(app):
     """
     hits, key, done = 0, None, set()
     prev = None      # (status, phase, menu) la citirea anterioară reușită
+    saved_at = diag_at = 0
     while True:
         cooking_now = prev is not None and prev[0] in COOKING
         await asyncio.sleep(max(1, min(refresh_seconds(), 3)) if cooking_now else 5)
         try:
             meta = jload("meta.json", {})
             opt = load_options()
-            if not opt.get("device_entity") or (not meta and not notify_settings()["entity"]):
+            if not opt.get("device_entity"):
                 prev = None
                 continue
             props = await ha.service("xiaomi_miot", "get_properties", {"entity_id": opt["device_entity"],
-                "mapping": {"menu": {"siid": 3, "piid": 1}, "status": {"siid": 2, "piid": 1},
-                            "temp": {"siid": 3, "piid": 7}, "phase": {"siid": 3, "piid": 2}},
-                "throw": False}) or {}
+                "mapping": LOOP_MAPPING, "throw": False}) or {}
             status = props.get("status")
             if not isinstance(status, int):
                 continue          # plita n-a răspuns: păstrez starea anterioară, nu trimit nimic
+            t_now = props.get("temp")
+            history_add(props, float(t_now) if isinstance(t_now, (int, float)) else None)
+            if time.time() - saved_at > 60:
+                saved_at = time.time()
+                history_save()
+            if status in COOKING and time.time() - diag_at > 15:
+                diag_at = time.time()
+                await diag_capture(opt["device_entity"], props)
             m = prof.decode_menu(props.get("menu") or "")
             steps = meta.get(str(m["menu_id"])) if m else None
             temp, phase = props.get("temp"), props.get("phase")
@@ -613,7 +689,8 @@ async def api_config(request):
     o = load_options()
     return web.json_response({"device_entity": o.get("device_entity"),
                               "temperature_entity": o.get("temperature_entity"),
-                              "has_user_id": bool(o.get("xiaomi_user_id")), "max_steps": prof.MAX_STEPS})
+                              "has_user_id": bool(o.get("xiaomi_user_id")), "max_steps": prof.MAX_STEPS,
+                              "phase_base": PHASE_BASE})
 
 
 async def index(request):
@@ -640,6 +717,7 @@ async def errors(request, handler):
 async def on_startup(app):
     await ha.start()
     await detect_entities()
+    history_load()
     app["guard_task"] = asyncio.create_task(finish_guard_loop(app))
     o = load_options()
     log(f"started: HA_URL={HA_URL}, token={'yes' if TOKEN else 'MISSING'}, hob={o.get('device_entity') or '-'}, "
@@ -649,6 +727,7 @@ async def on_startup(app):
 
 async def on_cleanup(app):
     app["guard_task"].cancel()
+    history_save()
     if ha.session:
         await ha.session.close()
 
@@ -671,6 +750,8 @@ def make_app():
     app.router.add_post("/api/settings", api_settings)
     app.router.add_get("/api/ha_language", api_ha_language)
     app.router.add_get("/api/notify_targets", api_notify_targets)
+    app.router.add_get("/api/history", api_history)
+    app.router.add_get("/api/diag", api_diag)
     app.router.add_post("/api/notify_test", api_notify_test)
     app.router.add_static("/i18n", STATIC / "i18n")
     app.router.add_static("/fonts", STATIC / "fonts")

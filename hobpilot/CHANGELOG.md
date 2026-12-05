@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.4
+- "Hob now" charts: temperature and power on a shared time axis, 10 min / 30 min / 1 h / 3 h, step changes marked,
+  hover or arrow-key readout of every value, statistics (minimum, maximum, current rate in °C/min, average actual power),
+  a table view and CSV export. The history (up to 3 hours) is recorded in the background, also with the page closed,
+  and kept across restarts.
+- New readings: actual power (the hob's `fire-gears`, the level it really applies), set power, target temperature,
+  time in the current step, and the "no pan on the hob" error.
+- Raw data: while cooking, HobPilot saves two undocumented values (`runstatus`, `cookingdatatab`) whenever they change,
+  to find out more about the coil mode, which the hob's specification does not describe. Downloadable from "Hob now".
+- Fix: step numbers. The hob's specification says the `phase` property is 0 when not cooking, so the first step is 1.
+  1.0.2 counted from 0, which made "Power to temperature" watch the wrong step.
+
 ## 1.0.3
 - Notifications: a message (for example on Telegram) when the hob moves to the next step and/or when the program
   ends, sent through a Home Assistant notify entity (`notify.send_message`). Set it up in "Hob now", with a test button.

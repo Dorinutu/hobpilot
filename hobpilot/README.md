@@ -9,7 +9,7 @@ written straight into the hob's own menu memory. Unofficial, not affiliated with
 
 - Build programs with up to 12 steps: heat to a temperature, fixed power to a temperature, fixed power for a time, hold temperature.
 - Write them into the hob's menu (positions 2–8) and start them from the hob's button.
-- Live temperature, chart, hob memory, pause/resume/next step/stop, safety stop.
+- Live temperature and actual power charts (up to 3 h, CSV export), hob memory, pause/resume/next step/stop, safety stop.
 - Notifications (for example Telegram) on the next step and when the program ends.
 - 44 languages, following your Home Assistant language automatically.
 - Fully local interface; free for non-commercial use (PolyForm Noncommercial 1.0.0).
