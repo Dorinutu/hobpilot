@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.5
+- Fix: a program with a single "Power until temperature" step now always stops when the temperature is reached,
+  whatever step number the hob reports for single-step programs. Before, it could keep heating until the maximum time.
+
 ## 1.0.4
 - "Hob now" charts: temperature and power on a shared time axis, 10 min / 30 min / 1 h / 3 h, step changes marked,
   hover or arrow-key readout of every value, statistics (minimum, maximum, current rate in °C/min, average actual power),

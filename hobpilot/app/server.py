@@ -654,7 +654,12 @@ async def finish_guard_loop(app):
                 if status != 2:
                     done.clear()       # programul s-a terminat sau e în pauză: o nouă pornire începe curat
                 continue
-            idx = phase - PHASE_BASE if isinstance(phase, int) else None
+            # Un program cu un singur pas (ex. doar „putere până la temperatură” = tip 1 pe plită) are mereu pasul 0,
+            # oricum ar raporta plita `phase` (la tipul 1 nu știm sigur dacă raportează 1 sau 0).
+            if len(steps) == 1:
+                idx = 0
+            else:
+                idx = phase - PHASE_BASE if isinstance(phase, int) else None
             cur = steps[idx] if idx is not None and 0 <= idx < len(steps) else None
             action, why = None, ""
             if cur and cur["type"] == "boost" and temp >= cur["temp"]:
