@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.7
+- Fix: the step type buttons no longer get cut off ("Fixed power" and "Hold temperature" were hidden and the
+  move/delete buttons dropped to a new line). They now show as a 2×2 grid, or in one row when there is room.
+
 ## 1.0.6
 - Fix: library. After saving a program, changing it and saving it under a new name replaced the program saved before.
   A different name now saves a new program; the same name updates the open one.
