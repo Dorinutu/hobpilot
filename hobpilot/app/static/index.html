@@ -596,7 +596,8 @@ function renderPresets(){
 }
 function loadProgram(p){
   // preset = exemplul din care a pornit; numele lui se traduce la schimbarea limbii, cât timp nu e modificat
-  state = {...state, steps: structuredClone(p.steps), name: p.name, id: p.id||null, menu_id: p.menu_id||null, preset: p.preset||null};
+  state = {...state, steps: structuredClone(p.steps), name: p.name, id: p.id||null, menu_id: p.menu_id||null, preset: p.preset||null,
+           savedName: p.id ? p.name : null};
   $("#pname").value = p.name; renderSteps(); show("program");
 }
 
@@ -626,8 +627,11 @@ $("#btnWrite").addEventListener("click", async ()=>{
 });
 $("#btnSave").addEventListener("click", async ()=>{
   if(!state.steps.length) return toast(T("Adaugă cel puțin un pas."), true);
-  try{ const r = await api("api/programs",{method:"POST",body:{id:state.id,name:state.name||"Program",steps:state.steps}});
-    state.id = r.id; state.menu_id = r.menu_id; toast(T("„{name}” e salvat în bibliotecă.",{name:r.name})); loadLibrary(); }
+  // Același nume = actualizez programul deschis; alt nume = program nou (altfel cel salvat înainte era suprascris).
+  const name = (state.name||"Program").trim().slice(0,40);
+  const id = state.id && name === state.savedName ? state.id : null;
+  try{ const r = await api("api/programs",{method:"POST",body:{id,name,steps:state.steps}});
+    state.id = r.id; state.menu_id = r.menu_id; state.savedName = r.name; toast(T("„{name}” e salvat în bibliotecă.",{name:r.name})); loadLibrary(); }
   catch(e){ toast(e.message, true); }
 });
 

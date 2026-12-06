@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.6
+- Fix: library. After saving a program, changing it and saving it under a new name replaced the program saved before.
+  A different name now saves a new program; the same name updates the open one.
+
 ## 1.0.5
 - Fix: a program with a single "Power until temperature" step now always stops when the temperature is reached,
   whatever step number the hob reports for single-step programs. Before, it could keep heating until the maximum time.
