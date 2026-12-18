@@ -99,6 +99,15 @@ temperature_entity: ""
   - **Charts**: temperature and power over the last 10 min to 3 h, with step changes marked. Hover (or use the arrow keys)
     to read every value at a moment; **Table of values** and **Export CSV** give the same data as numbers.
   - **Raw data from the hob**: undocumented values saved while cooking, for analysis (for example of the coil mode).
+  - **Cooking log**: every time the hob cooks (any program, Manual included), HobPilot records a session, also with
+    the page closed. Per day you get two CSV files, listed in **Hob now** with download buttons:
+    - `YYYY-MM-DD.csv`: every reading (every 1–3 s): time, program, status, step (`phase`), time in step,
+      temperature, target, set power, actual power, time left, time cooked, error code, and events (session start,
+      step change, set power change, "no pan", commands sent by HobPilot, end).
+    - `YYYY-MM-DD-sessions.csv`: one line per session: start, end, duration, program, steps, temperature at start,
+      minimum, maximum and average, average and maximum actual power, maximum set power, how it ended, and the events.
+    The files are in the Home Assistant `share` folder, under `hobpilot` (`/share/hobpilot`; in Samba: share → hobpilot),
+    and are kept for 365 days.
 
   ![Hob now, while cooking](https://raw.githubusercontent.com/Dorinutu/hobpilot/main/images/hob-now.png)
 
@@ -119,11 +128,11 @@ temperature_entity: ""
 - The interface loads nothing from the internet. The font is bundled with the app.
   (Only this documentation page loads its screenshots from GitHub.)
 - No telemetry and no accounts. Your programs and settings are stored in the app's own `/data` folder
-  and included in Home Assistant backups.
+  and included in Home Assistant backups. The cooking log is written to `/share/hobpilot`.
 - Inside the app container: the official Home Assistant base image, plus `python3` and `py3-aiohttp`
   from Alpine Linux. Nothing else is downloaded at runtime.
-- Permissions: `homeassistant_api` (to call the Xiaomi Miot actions and read states) and `ingress`
-  (to show the interface inside Home Assistant). No host network, no privileged mode.
+- Permissions: `homeassistant_api` (to call the Xiaomi Miot actions and read states), `ingress`
+  (to show the interface inside Home Assistant) and write access to the `share` folder (for the cooking log). No host network, no privileged mode.
 
 ## 9. Troubleshooting
 

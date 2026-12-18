@@ -1,5 +1,5 @@
 name: HobPilot
-version: "1.0.7"
+version: "1.0.8"
 slug: hobpilot
 description: Multi-step cooking programs for the Xiaomi Mijia Induction Cooker 2 (chunmi.ihcooker.v2). Unofficial. Free for non-commercial use. Support it at revolut.me/dimitrie_h
 url: https://github.com/Dorinutu/hobpilot
@@ -15,6 +15,9 @@ ingress_port: 8099
 panel_icon: mdi:stove
 panel_title: HobPilot
 homeassistant_api: true
+map:
+  - type: share
+    read_only: false
 options:
   device_entity: ""
   temperature_entity: ""

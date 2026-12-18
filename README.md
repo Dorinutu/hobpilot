@@ -31,6 +31,8 @@
   because the hob does not allow remote start.
 - **Watch the hob live**: temperature and actual power charts (up to 3 hours, with step changes, hover readout,
   table and CSV export), the program running, the hob's memory, and pause/resume/next step/stop.
+- **Cooking log per day**: every use of the hob (Manual included) is recorded as CSV files in `/share/hobpilot`:
+  every reading (temperature, set and actual power, step, times, events) and a summary of each session.
 - **Notifications** (for example Telegram, through any Home Assistant `notify` entity) when the hob moves to
   the next step and when the program ends.
 - **Safety check**: stops a program that should have ended after reaching its target temperature.

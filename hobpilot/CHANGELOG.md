@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.8
+- Cooking log per day: every time the hob cooks (any program, Manual included), HobPilot records a session, also
+  with the page closed. Two CSV files per day in `/share/hobpilot` (Samba: share → hobpilot): every reading (temperature,
+  target, set and actual power, step, times, error code, events) and a summary of each session (duration, temperature
+  minimum/maximum/average, average and maximum actual power, maximum set power, steps, how it ended). Listed by day in
+  "Hob now" with download buttons. Kept for 365 days. The app now has write access to the `share` folder.
+- Events in the log include commands sent by HobPilot (automatic or from the interface), to tell them apart from
+  what the hob does by itself.
+- Log: notifications no longer write a harmless "HTTP 400 … return_response" line before each message.
+
 ## 1.0.7
 - Fix: the step type buttons no longer get cut off ("Fixed power" and "Hold temperature" were hidden and the
   move/delete buttons dropped to a new line). They now show as a 2×2 grid, or in one row when there is room.

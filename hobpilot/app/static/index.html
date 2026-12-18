@@ -211,6 +211,33 @@ canvas.chart:focus-visible{outline:2px solid var(--glass-ink);outline-offset:2px
 .tbl-wrap th{position:sticky;top:0;background:var(--glass);color:var(--glass-ink);font-weight:600}
 .diag code{display:block;word-break:break-all;margin-top:6px;font-size:11px;color:var(--glass-ink);opacity:.85}
 .ctrls{display:flex;flex-wrap:wrap;gap:8px;margin-top:18px}
+/* jurnal de gătit pe zile */
+.dash-main{min-width:0}
+.logs{margin-top:22px;border:1px solid var(--line);border-radius:var(--r-m);background:var(--surface);padding:18px}
+.logs h2{margin:0 0 4px;font-size:20px}
+.logs > p{margin:0 0 12px;color:var(--muted);font-size:14px}
+.logs code{font-size:13px}
+.lday{border-top:1px solid var(--line)}
+.lday > summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:12px 2px;cursor:pointer;list-style:none}
+.lday > summary::-webkit-details-marker{display:none}
+.lday > summary::before{content:"▸";color:var(--muted);transition:transform .15s}
+.lday[open] > summary::before{transform:rotate(90deg)}
+.lday > summary b{font-size:16px}
+.lday > summary span{color:var(--muted);font-size:14px}
+.lday .dl{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.lday .dl a{text-decoration:none;color:var(--ink)}
+.sess{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px;background:var(--bg)}
+.sess-h{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
+.sess-h b{font-size:15px}
+.sess-h .live{color:var(--accent,#e76624);font-weight:700;font-size:13px}
+.sess dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:6px 14px;margin:8px 0 0}
+.sess dt{font-size:12px;color:var(--muted)}
+.sess dd{margin:0;font-weight:700;font-size:15px}
+.sess details{margin-top:8px;font-size:13px}
+.sess summary{cursor:pointer;color:var(--muted)}
+.sess ol{margin:6px 0 0;padding-left:0;list-style:none;max-height:240px;overflow:auto}
+.sess li{display:grid;grid-template-columns:70px 1fr;gap:8px;padding:2px 0;border-bottom:1px solid var(--line)}
+.sess li time{color:var(--muted);font-variant-numeric:tabular-nums}
 .ctrls .sbtn{border-color:var(--glass-line);color:var(--glass-ink);padding:10px 14px}
 .ctrls .sbtn.danger{color:#FF8A80}
 .side h2{font-size:20px;margin:0 0 4px}
@@ -320,6 +347,7 @@ canvas.chart:focus-visible{outline:2px solid var(--glass-ink);outline-offset:2px
 
   <!-- PLITA ACUM -->
   <section id="view-device" class="dash" hidden>
+    <div class="dash-main">
     <div class="reading">
       <div id="devErr" class="warn" hidden></div>
       <p class="temp-big num"><span id="dTemp">–</span><small>°C</small></p>
@@ -362,6 +390,12 @@ canvas.chart:focus-visible{outline:2px solid var(--glass-ink);outline-offset:2px
         <button class="sbtn" data-cmd="next">Treci la pasul următor</button>
         <button class="sbtn danger" data-cmd="cancel">Oprește gătitul</button>
       </div>
+    </div>
+    <section class="logs" id="logsCard">
+      <h2>Jurnal de gătit</h2>
+      <p id="logsInfo">HobPilot notează fiecare folosire a plitei: temperatura, puterea setată și cea reală, pasul și timpii, la fiecare citire, plus un rezumat pentru fiecare sesiune. Câte un fișier CSV pe zi.</p>
+      <div id="logDays"></div>
+    </section>
     </div>
     <div class="side">
       <h2>Memoria plitei</h2>
@@ -681,7 +715,7 @@ async function poll(){
     const ec = device.error_code, ecText = ec===2 ? T("Nu e niciun vas pe plită.") : ec ? T("Plita raportează eroarea {n}.",{n:ec}) : "";
     $("#devErr").hidden = !device.error && !ecText;
     $("#devErr").textContent = device.error ? T("Nu pot citi plita: {e}",{e:device.error}) : ecText;
-    renderMem(); renderSlotPick(); await loadHistory(); drawCharts();
+    renderMem(); renderSlotPick(); await loadHistory(); drawCharts(); loadLogs(cooking);
   }catch(e){ $("#liveState").textContent = T("Fără legătură"); }
 }
 function renderMem(){
@@ -921,6 +955,75 @@ $("#diagBtn").addEventListener("click", async ()=>{ await loadDiag();
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(window._diag||{}, null, 1)],{type:"application/json"}));
   a.download = "hobpilot-raw-data.json"; a.click(); URL.revokeObjectURL(a.href); });
 addEventListener("resize", ()=>drawCharts());
+
+/* ---------- jurnal de gătit pe zile ---------- */
+let logsAt = 0;
+const fmtDur = m => m==null ? "–" : m >= 60 ? `${Math.floor(m/60)} h ${Math.round(m%60)} min` : `${Math.max(0, Math.round(m))} min`;
+const fmtDay = d => new Date(d+"T12:00:00").toLocaleDateString(LANG, {weekday:"long", day:"numeric", month:"long", year:"numeric"});
+const progName = x => x.slot===1 || !x.program ? (x.slot===1 ? T("Manual") : "–") : x.program;
+const END_TXT = {hob:"Încheiat pe plită", hobpilot:"Oprit de HobPilot", no_answer:"Plita nu a mai răspuns"};
+function evText(e){
+  const cmd = {"next step":T("pasul următor"), stop:T("oprire"), pause:T("pauză"), resume:T("reluare")}[e.a] || e.a;
+  switch(e.k){
+    case "start": return T("Pornit: {name}",{name: e.b===1 ? T("Manual") : e.a});
+    case "step": return T("Pasul {n}",{n: e.a>=(cfg.phase_base ?? 1) ? stepNo(e.a) : e.a});
+    case "power": return T("Putere setată: {a} → {b}",{a:e.a,b:e.b});
+    case "program": return T("Program: {name}",{name:e.a});
+    case "status": return T("Stare: {a} → {b}",{a:statusText(e.a),b:statusText(e.b)});
+    case "error": return e.a===2 ? T("Nu e niciun vas pe plită.") : T("Plita raportează eroarea {n}.",{n:e.a});
+    case "cmd": return e.b==="auto" ? T("HobPilot a trimis automat: {cmd}",{cmd}) : T("Trimis din HobPilot: {cmd}",{cmd});
+    case "end": return T(END_TXT[e.a] || "Încheiat");
+  }
+  return e.k;
+}
+function sessCard(x){
+  const el = document.createElement("div"); el.className = "sess";
+  const h = document.createElement("div"); h.className = "sess-h";
+  const b = document.createElement("b"); b.textContent = `${hhmm(x.start)}–${x.live ? "…" : hhmm(x.end)}`;
+  const n = document.createElement("span"); n.textContent = progName(x);
+  const d = document.createElement("span"); d.textContent = fmtDur(x.duration_min);
+  h.append(b, n, d);
+  if(x.live){ const l = document.createElement("span"); l.className = "live"; l.textContent = T("În desfășurare"); h.append(l); }
+  const dl = document.createElement("dl");
+  const deg = v => v==null ? "–" : `${Math.round(v)} °C`;
+  for(const [k,v] of [[T("Temperatura la început"), deg(x.temp_start)], [T("Minim"), deg(x.temp_min)], [T("Maxim"), deg(x.temp_max)],
+      [T("Temperatura medie"), deg(x.temp_avg)], [T("Putere reală medie"), x.actual_avg ?? "–"], [T("Putere reală maximă"), x.actual_max ?? "–"],
+      [T("Putere setată maximă"), x.set_max ?? "–"], [T("Pași"), x.steps ?? "–"], [T("Încheiere"), x.live ? "–" : T(END_TXT[x.end_reason] || "Încheiat")]]){
+    const w = document.createElement("div"); const dt = document.createElement("dt"); dt.textContent = k;
+    const dd = document.createElement("dd"); dd.textContent = v; w.append(dt, dd); dl.append(w); }
+  const ev = document.createElement("details"); ev.dataset.sid = x.day + x.id; ev.open = !!sessCard.open?.has(ev.dataset.sid); const sm = document.createElement("summary");
+  sm.textContent = T("Evenimente ({n})",{n:x.events?.length || 0}); ev.append(sm);
+  const ol = document.createElement("ol");
+  for(const e of x.events || []){ const li = document.createElement("li"); const t = document.createElement("time");
+    t.textContent = hhmm(e.t, true); const s = document.createElement("span"); s.textContent = evText(e); li.append(t, s); ol.append(li); }
+  ev.append(ol); el.append(h, dl, ev); return el;
+}
+async function loadLogs(cooking, force){
+  // cât timp plita gătește: la 15 s; altfel la 60 s (lista se reface, deci nu la fiecare citire)
+  if(!force && Date.now() - logsAt < (cooking ? 15000 : 60000)) return; logsAt = Date.now();
+  let r; try{ r = await api("api/logs"); }catch(e){ return; }
+  $("#logsInfo").textContent = T("HobPilot notează fiecare folosire a plitei: temperatura, puterea setată și cea reală, pasul și timpii, la fiecare citire, plus un rezumat pentru fiecare sesiune. Câte un fișier CSV pe zi.") + " " +
+    (r.share ? T("Fișierele sunt și în folderul {dir} (în Samba: share → hobpilot).",{dir:r.dir}) : "");
+  const box = $("#logDays"); const open = new Set([...box.querySelectorAll("details.lday[open]")].map(d=>d.dataset.day));
+  const openEv = new Set([...box.querySelectorAll(".sess details[open]")].map(d=>d.dataset.sid));
+  box.replaceChildren();
+  if(!r.days?.length){ const p = document.createElement("p"); p.className = "small"; p.textContent = T("Încă nu e nicio sesiune. Jurnalul începe când plita gătește."); box.append(p); return; }
+  r.days.forEach((d, i)=>{
+    const det = document.createElement("details"); det.className = "lday"; det.dataset.day = d.day;
+    if(open.has(d.day) || (!open.size && i===0)) det.open = true;
+    const sm = document.createElement("summary"); const b = document.createElement("b"); b.textContent = fmtDay(d.day);
+    const total = d.sessions.reduce((a,x)=>a+(x.duration_min||0),0);
+    const s = document.createElement("span"); s.textContent = T("Sesiuni: {n} · gătit {time}",{n:d.sessions.length, time:fmtDur(total)});
+    sm.append(b, s); det.append(sm);
+    const dl = document.createElement("div"); dl.className = "dl";
+    for(const [kind, ok, label] of [["readings", d.readings, "Toate citirile (CSV)"], ["sessions", d.summary, "Rezumatul zilei (CSV)"]]){
+      if(!ok) continue; const a = document.createElement("a"); a.className = "sbtn"; a.href = `api/logs/${d.day}/${kind}.csv`;
+      a.download = `hobpilot-${d.day}${kind==="sessions"?"-sessions":""}.csv`; a.textContent = T(label); dl.append(a); }
+    if(dl.children.length) det.append(dl);
+    sessCard.open = openEv; d.sessions.forEach(x=>det.append(sessCard(x)));
+    box.append(det);
+  });
+}
 
 let refreshMs = 4000, pollTimer = null;
 function startPolling(){ clearInterval(pollTimer); pollTimer = setInterval(()=>{ if(!document.hidden) poll(); }, refreshMs); }

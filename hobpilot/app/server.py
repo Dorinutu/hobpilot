@@ -1,8 +1,10 @@
 """HobPilot – server web (ingress) care vorbește cu Home Assistant prin API-ul Supervisor."""
 import asyncio
 import contextvars
+import csv
 import json
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -133,8 +135,9 @@ class HA:
         self.session = ClientSession(timeout=ClientTimeout(total=20),
                                      headers={"Authorization": f"Bearer {TOKEN}"})
 
-    async def service(self, domain, svc, data):
-        for suffix in ("?return_response", ""):
+    async def service(self, domain, svc, data, response=True):
+        # response=False pentru serviciile care nu întorc nimic (ex. notify.send_message): fără încercarea cu eroare 400
+        for suffix in (("?return_response", "") if response else ("",)):
             url = f"{HA_URL}/services/{domain}/{svc}{suffix}"
             async with self.session.post(url, json=data) as r:
                 txt = await r.text()
@@ -187,6 +190,252 @@ def history_load():
     rows = jload("history.json", [])
     cutoff = time.time() - HISTORY_SECONDS
     _history.extend(r for r in rows if isinstance(r, list) and len(r) == 7 and r[0] >= cutoff)
+
+
+# ---- jurnal de gătit, câte un fișier pe zi ----
+# La fiecare folosire a plitei (o „sesiune” = de la intrarea în gătit până la ieșire) scriu:
+#   <zi>.csv           – fiecare citire (1–3 s): temperatura, ținta, puterea setată și reală, pasul, timpii, evenimentele
+#   <zi>-sessions.csv  – un rând de rezumat pentru fiecare sesiune
+# în /share/hobpilot (vizibil în Samba; aplicația are `map: share` cu scriere), altfel în /data/logs.
+def _logs_dir():
+    if os.environ.get("HOBPILOT_LOGS"):
+        return Path(os.environ["HOBPILOT_LOGS"])
+    share = Path("/share")
+    return share / "hobpilot" if share.is_dir() and os.access(share, os.W_OK) else DATA / "logs"
+
+
+LOG_DIR = _logs_dir()
+LOG_KEEP_DAYS = 365
+SESSION_GAP = 600        # fără citiri reușite atâta timp în gătit = sesiunea se închide („plita nu a mai răspuns”)
+READING_COLUMNS = ["time", "session", "program", "slot", "status", "phase", "step_time_s", "temperature_c",
+                   "target_c", "set_power", "actual_power", "left_min", "working_min", "error_code", "event"]
+SESSION_COLUMNS = ["session", "start", "end", "duration_min", "program", "slot", "steps", "temp_start_c",
+                   "temp_min_c", "temp_max_c", "temp_avg_c", "actual_power_avg", "actual_power_max",
+                   "set_power_max", "readings", "end_reason", "events"]
+END_REASONS = {"hob": "ended on the hob", "hobpilot": "stopped by HobPilot", "no_answer": "hob stopped answering"}
+_sess = {"cur": None}
+
+
+def _day(t):
+    return time.strftime("%Y-%m-%d", time.localtime(t))
+
+
+def _clock(t):
+    return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t))
+
+
+def _csv_append(name, columns, row):
+    try:
+        LOG_DIR.mkdir(parents=True, exist_ok=True)
+        path = LOG_DIR / name
+        new = not path.exists()
+        with path.open("a", newline="", encoding="utf-8") as f:
+            if new:
+                f.write("﻿")          # BOM: Excel deschide corect diacriticele și numele chinezești
+                csv.writer(f).writerow(columns)
+            csv.writer(f).writerow(["" if v is None else v for v in row])
+    except Exception as e:
+        log(f"cannot write the cooking log {name}: {e}")
+
+
+def event_text(ev):
+    k, a, b = ev.get("k"), ev.get("a"), ev.get("b")
+    return {"start": f"start: {a}", "step": f"phase {a}", "power": f"set power {a} -> {b}",
+            "program": f"program: {a}", "error": f"error {a}", "status": f"status {a} -> {b}",
+            "cmd": f"HobPilot ({b}): {a}", "end": f"end: {END_REASONS.get(a, a)}"}.get(k, str(ev))
+
+
+def session_event(k, a=None, b=None, t=None):
+    """Eveniment în sesiunea curentă (de ex. o comandă trimisă de HobPilot). Fără sesiune, se ignoră."""
+    s = _sess["cur"]
+    if not s:
+        return None
+    ev = {"t": int(t or time.time()), "k": k, "a": a, "b": b}
+    if len(s["events"]) < 300:
+        s["events"].append(ev)
+    if k == "cmd" and a == "stop":
+        s["stopped_by"] = True
+    return ev
+
+
+def _num(v):
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def session_track(props, temp, m):
+    """Apelată la fiecare citire reușită a buclei de fundal."""
+    now = time.time()
+    status = props.get("status")
+    s = _sess["cur"]
+    if s and now - s["last"] > SESSION_GAP:
+        session_end("no_answer", s["last"])
+        s = None
+    if status not in COOKING:
+        if s:
+            session_end("hobpilot" if s.get("stopped_by") else "hob", now)
+        return
+    name = (m and m.get("name")) or ""
+    if m and m.get("menu_id") in OFFICIAL:
+        name = OFFICIAL[m["menu_id"]]      # programele din fabrică au nume chinezești pe plită; în jurnal le scriu în engleză
+    slot = m and m.get("slot")
+    events = []
+    if not s:
+        s = _sess["cur"] = {"id": time.strftime("%H%M%S", time.localtime(now)), "day": _day(now), "start": int(now),
+                            "program": name, "slot": slot, "events": [], "n": 0, "t_n": 0, "t_sum": 0.0,
+                            "t_min": None, "t_max": None, "t_start": _num(temp), "f_n": 0, "f_sum": 0, "f_max": None,
+                            "h_max": None, "phase_max": None, "prev": {}, "stopped_by": False, "last": now}
+        events.append(session_event("start", name or "?", slot, now))
+        log(f"cooking session started: '{name}' (position {slot})")
+    p = s["prev"]
+    phase, heat, err = props.get("phase"), props.get("heat"), props.get("error_code")
+    if p:
+        if phase != p.get("phase") and phase is not None:
+            events.append(session_event("step", phase, None, now))
+        if heat != p.get("heat") and heat is not None and p.get("heat") is not None:
+            events.append(session_event("power", p.get("heat"), heat, now))
+        if name and name != p.get("name"):
+            events.append(session_event("program", name, slot, now))
+            s["program"], s["slot"] = name, slot
+        if status != p.get("status"):
+            events.append(session_event("status", p.get("status"), status, now))
+    if err and err != p.get("error_code"):
+        events.append(session_event("error", err, None, now))
+    s["prev"] = {"phase": phase, "heat": heat, "name": name or p.get("name"), "status": status, "error_code": err}
+    s["last"] = now
+    s["n"] += 1
+    t = _num(temp)
+    if t is not None:
+        s["t_n"] += 1
+        s["t_sum"] += t
+        s["t_min"] = t if s["t_min"] is None else min(s["t_min"], t)
+        s["t_max"] = t if s["t_max"] is None else max(s["t_max"], t)
+        if s["t_start"] is None:
+            s["t_start"] = t
+    f, h = _num(props.get("fire_gears")), _num(heat)
+    if f is not None:
+        s["f_n"] += 1
+        s["f_sum"] += f
+        s["f_max"] = f if s["f_max"] is None else max(s["f_max"], f)
+    if h is not None:
+        s["h_max"] = h if s["h_max"] is None else max(s["h_max"], h)
+    if isinstance(phase, int):
+        s["phase_max"] = phase if s["phase_max"] is None else max(s["phase_max"], phase)
+    s.update({"last_temp": t, "last_fire": f, "last_heat": h})
+    pending = [e for e in s.pop("pending", []) if e]
+    _csv_append(f"{s['day']}.csv", READING_COLUMNS, [
+        _clock(now), s["id"], name or s["program"], slot, status, phase, props.get("step_time"),
+        None if t is None else round(t, 1), props.get("target_temp"), heat, props.get("fire_gears"),
+        props.get("left"), props.get("working"), err,
+        "; ".join(event_text(e) for e in pending + [e for e in events if e])])
+
+
+def session_note(k, a=None, b=None):
+    """Eveniment din afara citirii (comandă trimisă): intră și în rândul următor din CSV."""
+    ev = session_event(k, a, b)
+    if ev:
+        _sess["cur"].setdefault("pending", []).append(ev)
+
+
+def _round(v, d=0):
+    return None if v is None else (round(v) if d == 0 else round(v, d))
+
+
+def session_summary(s, end=None, reason=None):
+    end = end or s["last"]
+    first_phase = PHASE_BASE
+    return {"id": s["id"], "day": s["day"], "start": s["start"], "end": int(end),
+            "duration_min": round((end - s["start"]) / 60, 1), "program": s["program"], "slot": s["slot"],
+            "steps": (s["phase_max"] - first_phase + 1) if isinstance(s["phase_max"], int) and s["phase_max"] >= first_phase else None,
+            "temp_start": _round(s["t_start"], 1), "temp_min": _round(s["t_min"], 1), "temp_max": _round(s["t_max"], 1),
+            "temp_avg": _round(s["t_sum"] / s["t_n"], 1) if s["t_n"] else None,
+            "actual_avg": _round(s["f_sum"] / s["f_n"]) if s["f_n"] else None, "actual_max": s["f_max"],
+            "set_max": s["h_max"], "readings": s["n"], "end_reason": reason, "events": s["events"],
+            "live": reason is None}
+
+
+def session_end(reason, t=None):
+    s = _sess["cur"]
+    if not s:
+        return
+    t = t or time.time()
+    session_event("end", reason, None, t)
+    sm = session_summary(s, t, reason)
+    _sess["cur"] = None
+    pending = [e for e in s.pop("pending", []) if e]      # comenzi trimise după ultima citire
+    _csv_append(f"{s['day']}.csv", READING_COLUMNS,
+                [_clock(t), s["id"], s["program"]] + [""] * (len(READING_COLUMNS) - 4)
+                + ["; ".join(event_text(e) for e in pending + [sm["events"][-1]])])
+    _csv_append(f"{s['day']}-sessions.csv", SESSION_COLUMNS, [
+        s["id"], _clock(sm["start"]), _clock(sm["end"]), sm["duration_min"], sm["program"], sm["slot"], sm["steps"],
+        sm["temp_start"], sm["temp_min"], sm["temp_max"], sm["temp_avg"], sm["actual_avg"], sm["actual_max"],
+        sm["set_max"], sm["readings"], END_REASONS.get(reason, reason),
+        " | ".join(f"{time.strftime('%H:%M:%S', time.localtime(e['t']))} {event_text(e)}" for e in sm["events"])])
+    sessions = (jload("sessions.json", []) + [sm])[-2000:]
+    jsave("sessions.json", sessions)
+    jsave("session_cur.json", None)
+    log(f"cooking session ended: '{s['program']}', {sm['duration_min']} min, {END_REASONS.get(reason, reason)}")
+    logs_cleanup()
+
+
+def session_persist():
+    """Salvez sesiunea în curs, ca o repornire a aplicației în timpul gătitului să n-o rupă în două."""
+    try:
+        jsave("session_cur.json", _sess["cur"])
+    except Exception as e:
+        log(f"cannot save the current session: {e}")
+
+
+def session_restore():
+    s = jload("session_cur.json", None)
+    if isinstance(s, dict) and time.time() - s.get("last", 0) <= SESSION_GAP:
+        _sess["cur"] = s
+    elif isinstance(s, dict):
+        _sess["cur"] = s
+        session_end("no_answer", s.get("last"))
+
+
+def logs_cleanup():
+    cutoff = _day(time.time() - LOG_KEEP_DAYS * 86400)
+    try:
+        for f in LOG_DIR.glob("*.csv"):
+            if re.match(r"\d{4}-\d{2}-\d{2}", f.name) and f.name[:10] < cutoff:
+                f.unlink()
+    except Exception as e:
+        log(f"cannot clean old cooking logs: {e}")
+    sessions = jload("sessions.json", [])
+    kept = [x for x in sessions if x.get("day", "") >= cutoff]
+    if len(kept) != len(sessions):
+        jsave("sessions.json", kept)
+
+
+async def api_logs(request):
+    """Sesiunile pe zile (cea mai nouă prima), cu sesiunea în curs, și ce fișiere CSV există."""
+    sessions = jload("sessions.json", [])
+    if _sess["cur"]:
+        sessions = sessions + [session_summary(_sess["cur"])]
+    days = {}
+    for x in sessions:
+        days.setdefault(x["day"], []).append(x)
+    files = {f.name for f in LOG_DIR.glob("*.csv")} if LOG_DIR.is_dir() else set()
+    out = [{"day": d, "sessions": sorted(v, key=lambda x: x["start"], reverse=True),
+            "readings": f"{d}.csv" in files, "summary": f"{d}-sessions.csv" in files}
+           for d, v in sorted(days.items(), reverse=True)]
+    shown = "/share/hobpilot" if str(LOG_DIR).replace("\\", "/") == "/share/hobpilot" else str(LOG_DIR)
+    return web.json_response({"dir": shown, "share": shown.startswith("/share"), "days": out[:int(request.query.get("days", 60))]})
+
+
+async def api_log_file(request):
+    day, kind = request.match_info["day"], request.match_info["kind"]
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day) or kind not in ("readings", "sessions"):
+        raise web.HTTPNotFound()
+    name = f"{day}.csv" if kind == "readings" else f"{day}-sessions.csv"
+    path = LOG_DIR / name
+    if not path.is_file():
+        raise web.HTTPNotFound(text=tr("Fișierul nu există."))
+    return web.FileResponse(path, headers={"Content-Type": "text/csv; charset=utf-8",
+                                           "Content-Disposition": f'attachment; filename="hobpilot-{name}"'})
+
+
 _empty_log = {"t": 0}
 
 
@@ -424,6 +673,7 @@ async def api_action(request):
     res = await ha.service("xiaomi_miot", "call_action", {
         "entity_id": opt["device_entity"], "siid": 3, "aiid": aiid,
         "params": [INFORMATION, f"uid_{opt['xiaomi_user_id']}"], "throw": False})
+    session_note("cmd", {"cancel": "stop", "next": "next step"}.get(body.get("cmd"), body.get("cmd")), "ui")
     _cache["data"] = None
     return web.json_response({"ok": True, "response": res})
 
@@ -503,7 +753,8 @@ async def send_notification(message, entity=None):
     entity = entity or notify_settings()["entity"]
     if not entity:
         return False
-    await ha.service("notify", "send_message", {"entity_id": entity, "title": "HobPilot", "message": message})
+    await ha.service("notify", "send_message", {"entity_id": entity, "title": "HobPilot", "message": message},
+                     response=False)
     log(f"notification sent to {entity}")
     return True
 
@@ -577,6 +828,9 @@ LOOP_MAPPING = {
     "phase": {"siid": 3, "piid": 2}, "target_temp": {"siid": 3, "piid": 8},
     "fire_gears": {"siid": 3, "piid": 9},     # treapta de foc folosită acum (0–99), după specificația MIoT
     "heat": {"siid": 2, "piid": 7},           # treapta setată (heat-level, 0–99)
+    # pentru jurnalul de gătit
+    "left": {"siid": 2, "piid": 5}, "working": {"siid": 2, "piid": 6},
+    "step_time": {"siid": 3, "piid": 10}, "error_code": {"siid": 3, "piid": 13},
 }
 DIAG_MAPPING = {"runstatus": {"siid": 3, "piid": 32}, "cookingdatatab": {"siid": 3, "piid": 29}}
 
@@ -626,12 +880,21 @@ async def finish_guard_loop(app):
                 "mapping": LOOP_MAPPING, "throw": False}) or {}
             status = props.get("status")
             if not isinstance(status, int):
+                cur = _sess["cur"]
+                if cur and time.time() - cur["last"] > SESSION_GAP:
+                    session_end("no_answer", cur["last"])
                 continue          # plita n-a răspuns: păstrez starea anterioară, nu trimit nimic
             t_now = props.get("temp")
             history_add(props, float(t_now) if isinstance(t_now, (int, float)) else None)
+            try:
+                session_track(props, float(t_now) if isinstance(t_now, (int, float)) else None,
+                              prof.decode_menu(props.get("menu") or ""))
+            except Exception as e:
+                log(f"cooking log failed: {e}")
             if time.time() - saved_at > 60:
                 saved_at = time.time()
                 history_save()
+                session_persist()
             if status in COOKING and time.time() - diag_at > 15:
                 diag_at = time.time()
                 await diag_capture(opt["device_entity"], props)
@@ -679,6 +942,7 @@ async def finish_guard_loop(app):
             key = k
             if hits >= 2:      # confirmat la două citiri consecutive
                 log(why + (" -> next step" if action == "next" else " -> stop"))
+                session_note("cmd", "next step" if action == "next" else "stop", "auto")
                 await ha.service("xiaomi_miot", "call_action", {"entity_id": opt["device_entity"], "siid": 3,
                     "aiid": 8 if action == "next" else 4,
                     "params": [INFORMATION, f"uid_{opt['xiaomi_user_id']}"], "throw": False})
@@ -723,16 +987,18 @@ async def on_startup(app):
     await ha.start()
     await detect_entities()
     history_load()
+    session_restore()
     app["guard_task"] = asyncio.create_task(finish_guard_loop(app))
     o = load_options()
     log(f"started: HA_URL={HA_URL}, token={'yes' if TOKEN else 'MISSING'}, hob={o.get('device_entity') or '-'}, "
         f"temperature={o.get('temperature_entity') or '-'}, user_id={'yes' if o.get('xiaomi_user_id') else 'MISSING'}, "
-        f"languages={len(LANGS)}")
+        f"languages={len(LANGS)}, cooking log={LOG_DIR}")
 
 
 async def on_cleanup(app):
     app["guard_task"].cancel()
     history_save()
+    session_persist()
     if ha.session:
         await ha.session.close()
 
@@ -757,6 +1023,8 @@ def make_app():
     app.router.add_get("/api/notify_targets", api_notify_targets)
     app.router.add_get("/api/history", api_history)
     app.router.add_get("/api/diag", api_diag)
+    app.router.add_get("/api/logs", api_logs)
+    app.router.add_get("/api/logs/{day}/{kind}.csv", api_log_file)
     app.router.add_post("/api/notify_test", api_notify_test)
     app.router.add_static("/i18n", STATIC / "i18n")
     app.router.add_static("/fonts", STATIC / "fonts")
